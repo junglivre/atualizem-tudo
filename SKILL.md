@@ -1,7 +1,8 @@
 ---
 name: atualizem-tudo
 description: >-
-  Mantém uma frota de servidores Linux (apt/dnf, Plesk, cPanel, Proxmox e o que mais for ensinado)
+  Mantém uma frota de servidores Linux e FreeBSD (apt, dnf, apk, pkg; Plesk, cPanel, Proxmox e o que
+  mais for ensinado)
   protegida: busca as CVEs mais recentes e críticas, cruza com o que existe em cada servidor e atualiza
   primeiro o que corrige vulnerabilidade, depois o resto — por SSH, com preflight, canário e verificação.
   Use quando pedirem para atualizar servidores, aplicar patches, ver vulnerabilidades/CVEs da frota,
@@ -106,6 +107,13 @@ A prioridade é sempre vulnerabilidade. Antes de atualizar qualquer coisa:
 
 Mostre um resumo curto: quantos hosts, quantas CVEs por prioridade, os piores casos (KEV primeiro),
 e o que a notícia do dia afeta.
+
+Sistemas: Debian/Ubuntu/Proxmox (apt), RHEL-likes (dnf/yum), Alpine (apk) e FreeBSD (pkg +
+freebsd-update). As diferenças estão em `references/platforms.md`; as que importam na conversa:
+- **FreeBSD**: CVE sem versão nova aparece como "SEM CORREÇÃO" (mitigar). A atualização do sistema
+  base (`FreeBSD-base`) só roda na onda geral: consulte os FreeBSD Security Advisories para dizer o
+  que ela corrige. pfSense, OPNsense e TrueNAS são bloqueados de propósito.
+- **Alpine/FreeBSD** não têm systemd: a execução no alvo usa `nohup` (o motor cuida disso).
 
 ## 3. Plano em ondas
 

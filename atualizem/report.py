@@ -33,7 +33,9 @@ def _tab(cab, linhas):
 def dados(con, hosts, horas=24):
     nomes = {h.nome: h for h in hosts}
     linhas_h = {r["nome"]: r for r in con.execute("SELECT * FROM hosts") if r["nome"] in nomes}
-    vulns = [dict(r) for r in con.execute("SELECT * FROM vulns ORDER BY score DESC") if r["host"] in nomes]
+    todas = [dict(r) for r in con.execute("SELECT * FROM vulns ORDER BY score DESC") if r["host"] in nomes]
+    vulns = [v for v in todas if v["corrigida"]]
+    sem_fix = [v for v in todas if not v["corrigida"]]
     stacks = {}
     for r in con.execute("SELECT host, nome, versao FROM stacks"):
         if r["host"] in nomes:
@@ -61,6 +63,8 @@ def dados(con, hosts, horas=24):
             "erro": (r["erro"] or "") if r else "", "repo_falhou": f.get("repo_falhou", ""),
             "servicos_antigos": f.get("svc_restart", ""), "stack_pendente": f.get("stack_pendente", []),
             "protegido": bool(h.protegido), "stacks": stacks.get(nome, []),
+            "sem_correcao": sorted({v["cve"] for v in sem_fix if v["host"] == nome
+                                    and v["prioridade"] in ("urgente", "critica", "alta")}),
         })
 
     # CVEs agregadas (uma linha por CVE, com os hosts afetados)
@@ -149,6 +153,9 @@ def markdown(d, top=15, titulo="Relatório de segurança da frota"):
         if h["servicos_antigos"]:
             probs.append(f"- **{h['host']}**: serviços ainda usando biblioteca antiga ({h['servicos_antigos'][:120]}). "
                          "A correção só vale depois de reiniciá-los.")
+        if h["sem_correcao"]:
+            probs.append(f"- **{h['host']}**: {len(h['sem_correcao'])} CVE(s) urgente/crítica/alta **sem correção** "
+                         f"no repositório ({', '.join(h['sem_correcao'][:5])}). Precisa de mitigação.")
         for x in h["stack_pendente"]:
             probs.append(f"- **{h['host']}**: atualização de stack disponível ({x}).")
     if probs:

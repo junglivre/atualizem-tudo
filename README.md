@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>CVE primeiro, depois o resto. Sem quebrar nada.</b><br>
-  Skill para Claude Code e Codex e um CLI que funciona sozinho: mantém uma frota de servidores Linux atualizada por SSH.
+  Skill para Claude Code e Codex e um CLI que funciona sozinho: mantém uma frota de servidores Linux e FreeBSD atualizada por SSH.
 </p>
 
 <p align="center">
@@ -60,8 +60,8 @@ Hipervisores vão no fim, um por vez.
 
 ## Instalar
 
-Requisitos: **Python 3.11+** onde o motor roda e **SSH por chave** (root, ou sudo sem senha) nos
-servidores. Nos servidores não se instala nada.
+Requisitos: **Python 3.11+** onde o motor roda e **SSH por chave** (root, ou sudo/doas sem senha)
+nos servidores. Nos servidores não se instala nada: basta `sh`.
 
 ### Em uma frase
 
@@ -276,14 +276,20 @@ cada host permite.
 
 Os detalhes estão em [references/safety.md](references/safety.md).
 
-## Escopo
+## Sistemas suportados
 
-| Coberto | Ainda não |
-|---|---|
-| Debian, Ubuntu, Proxmox VE/PBS (apt) | Windows |
-| RHEL, Alma, Rocky, Oracle, Fedora (dnf/yum) | Alpine, Arch, SUSE (contribuições são bem-vindas) |
-| Plesk, cPanel/WHM, Proxmox, Docker Engine | CVEs dentro de imagens de container |
-| CVE por pacote da distro + notícias por stack | firmware, appliances |
+| Sistema | Pacotes | CVEs | Base / kernel |
+|---|---|---|---|
+| Debian, Ubuntu, Proxmox VE/PBS | apt | OSV.dev | reboot pendente |
+| RHEL, Alma, Rocky, Oracle, Fedora | dnf / yum | errata (updateinfo) | needs-restarting |
+| **Alpine** | apk | OSV.dev | kernel novo pendente |
+| **FreeBSD** (e derivados com `pkg`) | pkg | `pkg audit` (VuXML) | `freebsd-update` |
+
+Também cobre Plesk, cPanel/WHM, Proxmox e Docker Engine pelas especialidades. pfSense, OPNsense e
+TrueNAS são bloqueados: use o atualizador deles. Os detalhes de cada sistema estão em
+[references/platforms.md](references/platforms.md).
+
+Ainda não: OpenBSD, NetBSD, Arch, SUSE, Windows, CVEs dentro de imagens de container, firmware.
 
 ## Documentação
 
@@ -294,6 +300,7 @@ Os detalhes estão em [references/safety.md](references/safety.md).
 | [references/experts.md](references/experts.md) | como escrever uma especialidade |
 | [references/cve-sources.md](references/cve-sources.md) | de onde vêm as CVEs e como a prioridade é calculada |
 | [references/safety.md](references/safety.md) | preflight, verificação e o que nunca acontece |
+| [references/platforms.md](references/platforms.md) | como cada sistema é tratado (apt, dnf, apk, pkg) |
 | [references/agents.md](references/agents.md) | Claude Code, Codex e outros agentes |
 | [references/architecture.md](references/architecture.md) | como o motor é organizado |
 | [AGENTS.md](AGENTS.md) | para agentes (e pessoas) que vão mexer no código |

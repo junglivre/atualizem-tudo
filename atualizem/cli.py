@@ -65,8 +65,10 @@ def cmd_hosts(a, cfg):
 
 def cmd_testar(a, cfg):
     hs = selecionar(cfg, a.hosts, a.grupo)
-    script = ('id -u; . /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-?}"; '
-              'if [ "$(id -u)" -eq 0 ] || sudo -n true 2>/dev/null; then echo root-ok; else echo sem-root; fi')
+    script = ('id -u; . /etc/os-release 2>/dev/null || . /usr/local/etc/os-release 2>/dev/null; '
+              'echo "${PRETTY_NAME:-$(uname -sr)}"; '
+              'if [ "$(id -u)" -eq 0 ] || sudo -n true 2>/dev/null || doas -n true 2>/dev/null; '
+              'then echo root-ok; else echo sem-root; fi')
     from concurrent.futures import ThreadPoolExecutor
 
     def um(h):
@@ -75,7 +77,7 @@ def cmd_testar(a, cfg):
             if rc == 0:
                 linhas = o.strip().splitlines()
                 return {"host": h.nome, "ok": linhas[-1] == "root-ok", "so": linhas[1] if len(linhas) > 1 else "?",
-                        "porta": porta, "erro": "" if linhas[-1] == "root-ok" else "sem root nem sudo sem senha"}
+                        "porta": porta, "erro": "" if linhas[-1] == "root-ok" else "sem root nem sudo/doas sem senha"}
             ultimo = ssh.ultima_linha(e, rc)
         return {"host": h.nome, "ok": False, "so": "", "porta": None, "erro": ultimo}
 
@@ -145,7 +147,8 @@ def cmd_vulns(a, cfg):
             print(f"  {v['prioridade']:8} {v['cve']:18} {'KEV ' if v['kev'] else ''}"
                   f"{'CVSS ' + str(v['cvss']) + ' ' if v['cvss'] else ''}"
                   f"{'EPSS ' + format(v['epss'], '.0%') + ' ' if v['epss'] else ''}"
-                  f"[{v['pacotes'][:40]}] {v['resumo'][:60]}")
+                  f"[{v['pacotes'][:40]}] {'SEM CORREÇÃO NO REPOSITÓRIO — mitigar. ' if not v['corrigida'] else ''}"
+                  f"{v['resumo'][:60]}")
         if len(vs) > a.limite:
             print(f"  … +{len(vs) - a.limite}")
     erros = [r for r in con.execute("SELECT nome, erro FROM hosts WHERE erro IS NOT NULL")

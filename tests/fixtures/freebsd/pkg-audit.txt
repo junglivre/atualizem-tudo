@@ -1,0 +1,17 @@
+curl-8.4.0 is vulnerable:
+  curl -- SOCKS5 heap buffer overflow
+  CVE: CVE-2023-38546
+  CVE: CVE-2023-38545
+  WWW: https://vuxml.FreeBSD.org/freebsd/d6c19e8c-6806-11ee-9464-b42e991fc52e.html
+
+py311-requests-2.31.0 is vulnerable:
+  py-requests -- Proxy-Authorization header leak
+  CVE: CVE-2024-35195
+  WWW: https://vuxml.FreeBSD.org/freebsd/0b0ad196-1ee8-11ef-9b9f-ac4f5bdf2a91.html
+
+sudo-1.9.15p5 is vulnerable:
+  sudo -- privilege escalation
+  CVE: CVE-2099-0001
+  WWW: https://vuxml.FreeBSD.org/freebsd/exemplo.html
+
+3 problem(s) in 3 installed package(s) found.

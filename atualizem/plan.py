@@ -41,7 +41,7 @@ def montar(con, hosts, experts, modo_pedido=None):
         esp = especialidades_do_host(con, h.nome, experts)
         hip = any(e.hipervisor or e.um_por_vez for e in esp)
         modo = modo_efetivo(h, modo_pedido)
-        vulns = con.execute("SELECT * FROM vulns WHERE host=? ORDER BY score DESC", (h.nome,)).fetchall()
+        vulns = con.execute("SELECT * FROM vulns WHERE host=? AND corrigida=1 ORDER BY score DESC", (h.nome,)).fetchall()
         usados = set()
         pior = None
         for onda in (1, 2):

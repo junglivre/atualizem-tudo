@@ -196,6 +196,82 @@ class TestRelatorio(unittest.TestCase):
             os.environ.pop("AT_STATE_DIR", None)
 
 
+FIX = RAIZ / "tests" / "fixtures"
+REAIS = ["sh", "awk", "sed", "grep", "sort", "tr", "cut", "head", "tail", "wc", "date", "df", "cat", "ls",
+         "dirname", "find", "env", "true", "false"]
+
+
+def _sistema_falso(comandos):
+    """PATH só com ferramentas básicas reais + comandos falsos (para simular FreeBSD/Alpine)."""
+    import shutil
+    d = Path(tempfile.mkdtemp())
+    for c in REAIS:
+        r = shutil.which(c)
+        if r:
+            (d / c).symlink_to(r)
+    for nome, corpo in comandos.items():
+        (d / nome).write_text("#!/bin/sh\n" + corpo)
+        (d / nome).chmod(0o755)
+    return d
+
+
+FREEBSD = {
+    "uname": 'case "$1" in -s) echo FreeBSD;; -r) echo 14.1-RELEASE-p5;; -m) echo amd64;; *) echo FreeBSD;; esac',
+    "freebsd-version": 'case "$1" in -k) echo 14.1-RELEASE-p6;; *) echo 14.1-RELEASE-p6;; esac',
+    "id": "echo 0",
+    "hostname": "echo bsd01",
+    "sysctl": 'case "$2" in kern.boottime) echo "{ sec = 1700000000, usec = 1 } Tue";; hw.ncpu) echo 4;; '
+              'hw.physmem) echo 8589934592;; *) echo none;; esac',
+    "sockstat": "true",
+    "ifconfig": "true",
+    "freebsd-update": "exit 0",
+    "pkg": f"""case "$1" in
+  audit) [ "$2" = -F ] && exit 0; [ "$2" = -q ] && {{ echo curl-8.4.0; exit 0; }}; cat {FIX}/freebsd/pkg-audit.txt;;
+  upgrade) cat {FIX}/freebsd/pkg-upgrade-n.txt;;
+  *) exit 0;;
+esac""",
+}
+
+
+class TestFreeBSD(unittest.TestCase):
+    def _rodar(self, script, extra_env=None):
+        d = _sistema_falso(FREEBSD)
+        env = {"PATH": str(d), "AT_OS_RELEASE": str(FIX / "freebsd" / "os-release"), **(extra_env or {})}
+        texto = (RAIZ / "remote" / script).read_text()
+        r = subprocess.run([str(d / "sh"), "-s"], input=texto, text=True, capture_output=True, env=env)
+        return r.stdout
+
+    def test_coleta(self):
+        fatos, pacs, stacks, advs = collect.parse(self._rodar("collect.sh"))
+        self.assertEqual(fatos["os_id"], "freebsd")
+        self.assertEqual(fatos["pkg_mgr"], "pkg")
+        self.assertEqual(fatos["reboot_required"], "1")            # kernel instalado ≠ rodando
+        p = {x["nome"]: x for x in pacs}
+        self.assertEqual((p["curl"]["atual"], p["curl"]["novo"]), ("8.4.0", "8.11.1"))
+        self.assertEqual(p["nginx"]["novo"], "1.26.2_1,3")
+        self.assertTrue(p["curl"]["seg"])                           # está no pkg audit
+        self.assertFalse(p["nginx"]["seg"])
+        self.assertIn("FreeBSD-base", p)                            # freebsd-update pendente
+        self.assertTrue(p["FreeBSD-base"]["seg"])
+        a = {(x["id"], x["pacote"]) for x in advs}
+        self.assertIn(("CVE-2023-38545", "curl"), a)
+        self.assertIn(("CVE-2024-35195", "py311-requests"), a)
+        self.assertIn(("CVE-2099-0001", "sudo"), a)                # sem atualização: "sem correção"
+
+    def test_preflight_bloqueia_remocao(self):
+        out = self._rodar("preflight.sh", {"AT_MODO": "pre"})
+        bloqueios = [l for l in out.splitlines() if l.startswith("B\t")]
+        self.assertTrue(any("removeria 1 pacote" in b and "oldthing" in b for b in bloqueios), out)
+        self.assertIn("K\tpending\t3", out)
+
+    def test_preflight_appliance(self):
+        d = _sistema_falso(FREEBSD)
+        # pfSense é detectado por /etc/platform; aqui só garantimos que o script lida sem ele
+        out = subprocess.run([str(d / "sh"), "-s"], input=(RAIZ / "remote" / "preflight.sh").read_text(),
+                             text=True, capture_output=True, env={"PATH": str(d)}).stdout
+        self.assertNotIn("appliance", out)
+
+
 class TestKernel(unittest.TestCase):
     def test_metapacotes(self):
         from atualizem.plan import KERNEL_FONTE, KERNEL_META

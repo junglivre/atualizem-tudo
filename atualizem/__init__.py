@@ -1,2 +1,2 @@
 """atualizem-tudo: inventário + CVE primeiro + atualização controlada da frota, via SSH."""
-VERSAO = "0.1.0"
+VERSAO = "0.2.0"

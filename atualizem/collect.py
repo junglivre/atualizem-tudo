@@ -41,10 +41,17 @@ def parse(texto):
             fim = True
     if not fim:
         raise ColetaErro("saída truncada (sem END)")
+    pm = fatos.get("pkg_mgr")
     for p in pacotes:
-        p["fonte"] = fonte.get(p["nome"], p["nome"] if fatos.get("pkg_mgr") == "apt" else "")
-    if fatos.get("pkg_mgr") in ("dnf", "yum"):
+        p["fonte"] = fonte.get(p["nome"], p["nome"] if pm in ("apt", "apk", "pkg") else "")
+    if pm in ("dnf", "yum"):
         _marcar_rpm(pacotes, advs)
+    if pm == "pkg":
+        # pkg audit (VuXML) diz quais pacotes instalados estão vulneráveis
+        vulneraveis = {a["pacote"] for a in advs}
+        for p in pacotes:
+            if p["nome"] in vulneraveis or p["nome"] == "FreeBSD-base":
+                p["seg"] = True
     return fatos, pacotes, stacks, advs
 
 

@@ -23,14 +23,24 @@ def checar(con, cfg, hosts, cve, log=print):
         f, porta = estado.get(h.nome, ({}, None))
         if not f:
             return {"host": h.nome, "status": "sem-coleta", "detalhe": "rode `atualizem coletar` antes"}
-        if f.get("pkg_mgr") == "apt":
+        if f.get("pkg_mgr") == "pkg":
+            rc, out, err = ssh.rodar(h, ssh.como_root({}, f"sh -c {shlex.quote(cves.CHECA_PKG)} - {cve}"),
+                                     timeout=120, porta=porta)
+            if "END" not in out:
+                return {"host": h.nome, "status": "erro", "detalhe": ssh.ultima_linha(err, rc)}
+            vuln = [x.split("\t")[1] for x in out.splitlines() if x.startswith("VULN\t")]
+            if vuln:
+                return {"host": h.nome, "status": "VULNERAVEL", "pacotes": vuln, "detalhe": " ".join(vuln[:4])}
+            return {"host": h.nome, "status": "corrigido-ou-nao-afetado", "detalhe": "VuXML: nenhum pacote afetado"}
+        if f.get("pkg_mgr") in ("apt", "apk"):
             eco = cves.ecossistema(f)
             alvo = afetados.get(eco)
             if not alvo:
                 return {"host": h.nome, "status": "sem-dados",
                         "detalhe": f"{eco}: sem registro da CVE nessa distro (não afetado ou fora do OSV)"}
             entrada = "\n".join(f"{s} {fx or '-'}" for s, fx in alvo) + "\n"
-            rc, out, err = ssh.rodar(h, "sh -c " + shlex.quote(cves.CHECA_DEB), stdin=entrada, timeout=90, porta=porta)
+            script = cves.CHECA_DEB if f["pkg_mgr"] == "apt" else cves.CHECA_APK
+            rc, out, err = ssh.rodar(h, "sh -c " + shlex.quote(script), stdin=entrada, timeout=90, porta=porta)
             if "END" not in out:
                 return {"host": h.nome, "status": "erro", "detalhe": ssh.ultima_linha(err, rc)}
             linhas = [x.split("\t") for x in out.splitlines() if x and x != "END"]

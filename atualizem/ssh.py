@@ -8,10 +8,11 @@ OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "StrictHostKeyCh
 
 
 def como_root(envs, cmd="sh -s"):
-    """Roda como root: direto se já for root, senão `sudo -n` (sem senha)."""
+    """Roda como root: direto se já for root, senão `sudo -n` ou `doas -n` (sem senha)."""
     e = " ".join(f"{k}={shlex.quote(str(v))}" for k, v in envs.items() if v not in (None, ""))
     inner = f"env {e} {cmd}" if e else cmd
-    return f'if [ "$(id -u)" -eq 0 ]; then {inner}; else sudo -n {inner}; fi'
+    return (f'if [ "$(id -u)" -eq 0 ]; then {inner}; '
+            f'elif command -v sudo >/dev/null 2>&1; then sudo -n {inner}; else doas -n {inner}; fi')
 
 
 def comando(h, remoto, porta=None):

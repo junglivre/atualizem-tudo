@@ -178,6 +178,8 @@ def ecossistema(fatos):
         return f"Debian:{ver.split('.')[0]}"
     if os_id == "ubuntu" and ver:
         return f"Ubuntu:{ver}:LTS" if "LTS" in nome else f"Ubuntu:{ver}"
+    if os_id == "alpine" and ver:
+        return "Alpine:v" + ".".join(ver.split(".")[:2])
     return None
 
 
@@ -200,7 +202,7 @@ def _osv_batch(queries):
 
 def _cves_do_registro(v):
     ids = set(x for x in (v.get("upstream", []) + v.get("aliases", [])) if x.startswith("CVE-"))
-    m = re.match(r"^(?:DEBIAN|UBUNTU)-(CVE-\d+-\d+)$", v.get("id", ""))
+    m = re.match(r"^(?:DEBIAN|UBUNTU|ALPINE)-(CVE-\d+-\d+)$", v.get("id", ""))
     if m:
         ids.add(m.group(1))
     return ids
@@ -229,7 +231,7 @@ def analisar(con, cfg, nomes_hosts=None, log=print):
     kevs = kev(con, cfg.cve.get("cache_horas", 12))
     achados = {}   # host -> {cve: dict}
 
-    # --- Debian/Ubuntu via OSV (versão atual × versão nova) ---
+    # --- Debian/Ubuntu/Alpine via OSV (versão atual × versão nova) ---
     queries, chaves = [], []
     por_host_fonte = {}
     for r in rows:
@@ -288,31 +290,61 @@ def analisar(con, cfg, nomes_hosts=None, log=print):
             if PESO_SEV.get(sev, 0) > PESO_SEV.get(x["sev"], 0):
                 x["sev"] = sev
 
+    # --- FreeBSD (e derivados com pkg) via pkg audit / VuXML coletado ---
+    sem_correcao = {}   # host -> {cve: dict}: vulnerável, mas sem versão nova no repositório
+    for r in rows:
+        f = db.fatos(r)
+        if f.get("pkg_mgr") != "pkg":
+            continue
+        pend = {p["nome"] for p in con.execute("SELECT nome FROM pacotes WHERE host=?", (r["nome"],))}
+        for a in con.execute("SELECT * FROM advisories WHERE host=? AND id LIKE 'CVE-%'", (r["nome"],)):
+            destino = achados if a["pacote"] in pend else sem_correcao
+            x = destino.setdefault(r["nome"], {}).setdefault(a["id"], {
+                "fonte": "vuxml", "pacotes": set(), "cvss": None, "sev": None, "resumo": ""})
+            x["pacotes"].add(a["pacote"])
+
     # --- CVSS do Ubuntu para CVEs do Debian sem pontuação ---
-    sem_cvss = {c for h in achados.values() for c, a in h.items() if a["cvss"] is None}
+    grupos = (achados, sem_correcao)
+    sem_cvss = {c for g in grupos for h in g.values() for c, a in h.items() if a["cvss"] is None}
     if sem_cvss:
         ub = buscar_varios(con, {f"UBUNTU-{c}" for c in sem_cvss})
         for c in sem_cvss:
-            cv, _ = _sev_registro(ub.get(f"UBUNTU-{c}") or {})
-            for h in achados.values():
-                if c in h and h[c]["cvss"] is None:
-                    h[c]["cvss"] = cv
+            reg = ub.get(f"UBUNTU-{c}") or {}
+            cv, sv = _sev_registro(reg)
+            for g in grupos:
+                for h in g.values():
+                    if c in h and h[c]["cvss"] is None:
+                        h[c]["cvss"] = cv
+                        h[c]["sev"] = h[c]["sev"] or sv
+                        h[c]["resumo"] = h[c]["resumo"] or (reg.get("details") or reg.get("summary") or "")[:160]
 
-    ep = epss(con, {c for h in achados.values() for c in h})
+    ep = epss(con, {c for g in grupos for h in g.values() for c in h})
     hosts_rodados = {r["nome"] for r in rows}
     con.execute(f"DELETE FROM vulns WHERE host IN ({','.join('?' * len(hosts_rodados))})", list(hosts_rodados))
     resumo = {}
-    for host, cves in achados.items():
-        for cve, a in cves.items():
-            k = cve in kevs
-            pr = prioridade(k, a["cvss"], a["sev"], ep.get(cve), epss_alto)
-            score = PESO[pr] * 10 + (a["cvss"] or 0) + (ep.get(cve) or 0)
-            con.execute("INSERT OR REPLACE INTO vulns VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                        (host, cve, cve, a["fonte"], " ".join(sorted(a["pacotes"])), pr, score,
-                         a["cvss"], a["sev"], int(k), ep.get(cve), 1,
-                         (kevs[cve]["nome"] if k else a["resumo"])))
-            resumo.setdefault(host, {}).setdefault(pr, 0)
-            resumo[host][pr] += 1
+    for corrigida, g in ((1, achados), (0, sem_correcao)):
+        for host, cves in g.items():
+            for cve, a in cves.items():
+                k = cve in kevs
+                pr = prioridade(k, a["cvss"], a["sev"], ep.get(cve), epss_alto)
+                score = PESO[pr] * 10 + (a["cvss"] or 0) + (ep.get(cve) or 0)
+                con.execute("INSERT OR REPLACE INTO vulns VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                            (host, cve, cve, a["fonte"], " ".join(sorted(a["pacotes"])), pr, score,
+                             a["cvss"], a["sev"], int(k), ep.get(cve), corrigida,
+                             (kevs[cve]["nome"] if k else a["resumo"])))
+                if corrigida:
+                    resumo.setdefault(host, {}).setdefault(pr, 0)
+                    resumo[host][pr] += 1
+    # apk não marca o que é segurança: vale o que o OSV mostrou corrigir CVE
+    for r in rows:
+        if db.fatos(r).get("pkg_mgr") != "apk":
+            continue
+        bins = {b for c in achados.get(r["nome"], {}).values() for b in c["pacotes"]}
+        con.execute("UPDATE pacotes SET seg=0 WHERE host=?", (r["nome"],))
+        for b in bins:
+            con.execute("UPDATE pacotes SET seg=1 WHERE host=? AND nome=?", (r["nome"], b))
+        con.execute("UPDATE hosts SET n_seg=(SELECT COUNT(*) FROM pacotes WHERE host=? AND seg=1) WHERE nome=?",
+                    (r["nome"], r["nome"]))
     con.commit()
     return resumo
 
@@ -368,10 +400,35 @@ echo END
 """
 
 
+CHECA_APK = r"""
+# entrada: linhas "origem versão-corrigida|-"  (mesma saída do CHECA_DEB)
+while read -r src fix; do
+  [ -z "$src" ] && continue
+  awk -v s="$src" '/^P:/{p=substr($0,3)} /^V:/{v=substr($0,3)} /^o:/{if (substr($0,3)==s) print p"\t"v}' \
+    /lib/apk/db/installed 2>/dev/null | while IFS="$(printf '\t')" read -r bin ver; do
+    if [ "$fix" = "-" ]; then echo "SEMFIX	$src	$bin	$ver"
+    elif [ "$(apk version -t "$ver" "$fix")" = "<" ]; then echo "VULN	$src	$bin	$ver	$fix"
+    else echo "OK	$src	$bin	$ver	$fix"; fi
+  done
+done
+echo END
+"""
+
+# FreeBSD: o VuXML (pkg audit) já diz se o pacote instalado é afetado pela CVE
+CHECA_PKG = r"""
+pkg audit -F >/dev/null 2>&1
+pkg audit 2>/dev/null | awk -v c="$1" '
+  / is vulnerable:$/ { p = $1; next }
+  $1 == "CVE:" && $2 == c { print "VULN\t" p }
+  /^$/ { p = "" }' | sort -u
+echo END
+"""
+
+
 def afetados_osv(cve):
     """→ {ecossistema: [(fonte, versão-corrigida|None)]} e um registro para resumo."""
     out, base = {}, {}
-    for prefixo in ("UBUNTU", "DEBIAN"):
+    for prefixo in ("UBUNTU", "DEBIAN", "ALPINE"):
         v = _osv_vuln_sem_con(f"{prefixo}-{cve}") or {}
         if v:
             base = base or v

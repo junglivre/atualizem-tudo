@@ -7,8 +7,10 @@ código** do atualizem-tudo. Se o objetivo é **usar** a ferramenta para atualiz
 ## O projeto em 30 segundos
 
 - Motor em Python 3.11+, **só biblioteca padrão**. Não adicione dependências.
-- Os scripts em `remote/` rodam **nos servidores dos usuários**, como root, em `sh` POSIX.
-  Nada de bash-ismo (`[[ ]]`, arrays, `local` em função compartilhada, `$'…'`).
+- Os scripts em `remote/` rodam **nos servidores dos usuários**, como root, em `sh` POSIX: bash,
+  dash, busybox (Alpine) e FreeBSD. Nada de bash-ismo (`[[ ]]`, arrays, `$'…'`) nem de GNU-ismo
+  (`sed -i`, `date -I`, `df -m`, `grep -P`, `stat -c`). Os testes rodam os scripts com comandos
+  falsos de FreeBSD (`tests/fixtures/`).
 - Conhecimento de stack (Plesk, cPanel, Proxmox…) fica em `experts/<nome>/`, **não** no código.
   Se você está escrevendo `if "plesk" in …` em Python ou shell, pare e faça uma especialidade.
 - Texto para o usuário, chaves de config e comandos ficam **em português**. Nomes de arquivos e
@@ -51,6 +53,7 @@ bin/atualizem aplicar --onda 1 --simular     # só preflight
 
 | Quero… | Arquivo |
 |---|---|
+| suportar outro sistema/gerenciador | os três `remote/*.sh` (ramo novo no `if have …`), `collect.parse`, `cves.analisar`/`ecossistema`, `check.py`, `references/platforms.md` + fixtures e testes |
 | ensinar uma stack nova | `experts/<nome>/expert.toml` + `NOTES.md` ([references/experts.md](references/experts.md)) |
 | coletar um fato novo do servidor | `remote/collect.sh` (linha `K`) + `collect.parse` |
 | novo bloqueio de preflight | `remote/preflight.sh` (linha `B`), em modo `pre` |

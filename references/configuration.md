@@ -14,7 +14,9 @@ Depois de qualquer mudança: `atualizem hosts` (o que entrou e com qual polític
 ## Pré-requisitos nos servidores
 
 - SSH **por chave** (o motor usa `BatchMode=yes`: nunca pede senha).
-- `root`, ou um usuário com `sudo` sem senha (`NOPASSWD`). O `testar` mostra qual dos dois está valendo.
+- `root`, ou um usuário com `sudo` ou `doas` sem senha (`NOPASSWD` / `permit nopass`). O `testar`
+  mostra se dá para virar root.
+- `sh` no servidor (bash, dash, busybox ou o `/bin/sh` do FreeBSD). Sistemas: veja `references/platforms.md`.
 - Nada para instalar: os scripts vão pelo SSH (`sh -s`). `needrestart` é opcional, mas recomendado
   (lista os serviços presos na biblioteca antiga).
 

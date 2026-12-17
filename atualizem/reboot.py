@@ -6,7 +6,10 @@ from .apply import AplicarErro, _check, comparar
 
 
 def _boot_id(h, porta):
-    rc, out, _ = ssh.rodar(h, "cat /proc/sys/kernel/random/boot_id; uname -r", timeout=20, porta=porta)
+    # Linux: boot_id; FreeBSD: hora do boot (kern.boottime)
+    cmd = ("cat /proc/sys/kernel/random/boot_id 2>/dev/null || "
+           "sysctl -n kern.boottime | sed 's/.*sec = \\([0-9]*\\).*/\\1/'; uname -r")
+    rc, out, _ = ssh.rodar(h, cmd, timeout=20, porta=porta)
     return out.split() if rc == 0 else None
 
 
@@ -18,7 +21,7 @@ def reiniciar(h, porta, hipervisor=False, permitir_hipervisor=False, log=print, 
         raise AplicarErro("host não responde antes do reboot")
     pre = _check(h, porta, "post")
     log(f"   {h.nome}: kernel {antes[1]}, reiniciando…")
-    ssh.rodar(h, ssh.como_root({}, "systemctl reboot || shutdown -r now"), timeout=30, porta=porta)
+    ssh.rodar(h, ssh.como_root({}, "systemctl reboot 2>/dev/null || shutdown -r now 2>/dev/null || reboot"), timeout=30, porta=porta)
     time.sleep(40)
     t0 = time.time()
     while time.time() - t0 < max_min * 60:
@@ -26,7 +29,7 @@ def reiniciar(h, porta, hipervisor=False, permitir_hipervisor=False, log=print, 
         if depois and depois[0] != antes[0]:
             log(f"   {h.nome}: voltou com kernel {depois[1]}; conferindo serviços…")
             time.sleep(30)  # deixa containers/pm2 subirem
-            from .aplicar import verificar
+            from .apply import verificar
             pos, probs = verificar(h, porta, pre, tentativas=10, espera=20)
             return {"host": h.nome, "status": "ok" if not probs else "falhou-verificacao",
                     "kernel_antes": antes[1], "kernel_depois": depois[1], "detalhe": "; ".join(probs)}
