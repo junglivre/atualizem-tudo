@@ -1,0 +1,11 @@
+nome = "cpanel"
+descricao = "cPanel & WHM"
+tipo = "painel"
+detectar = "[ -x /usr/local/cpanel/scripts/upcp ]"
+versao = "head -n1 /usr/local/cpanel/version"
+atualizar = "/usr/local/cpanel/scripts/upcp"
+verificar = "/usr/local/cpanel/cpanel -V >/dev/null"
+quando = "depois-do-so"
+palavras_cve = ["cPanel", "WHM", "cPanel & WHM"]
+timeout_min = 90
+documentacao = "https://docs.cpanel.net/"

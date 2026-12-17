@@ -1,0 +1,5 @@
+nome = "pm2"
+descricao = "Gerenciador de processos Node.js (pm2)"
+tipo = "app"
+detectar = "command -v pm2 || ls /root/.nvm/versions/node/*/bin/pm2 /home/*/.nvm/versions/node/*/bin/pm2"
+palavras_cve = ["pm2", "Node.js"]

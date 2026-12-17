@@ -1,0 +1,221 @@
+"""Testes sem rede e sem servidor: python3 -m unittest discover -s tests"""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RAIZ))
+
+from atualizem import apply, collect, config, cves, experts  # noqa: E402
+
+
+class TestCVSS(unittest.TestCase):
+    def test_vetores_conhecidos(self):
+        self.assertEqual(cves.cvss3("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"), 9.8)
+        self.assertEqual(cves.cvss3("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H"), 10.0)
+        self.assertEqual(cves.cvss3("CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H"), 8.1)
+        self.assertEqual(cves.cvss3("CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:N/I:N/A:H"), 5.5)
+        self.assertEqual(cves.cvss3("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N"), 0.0)
+
+    def test_vetor_invalido(self):
+        self.assertIsNone(cves.cvss3("lixo"))
+
+
+class TestPrioridade(unittest.TestCase):
+    def test_ordem(self):
+        p = cves.prioridade
+        self.assertEqual(p(True, 3.0, None, 0), "urgente")
+        self.assertEqual(p(False, 9.8, None, 0), "critica")
+        self.assertEqual(p(False, None, "critical", 0), "critica")
+        self.assertEqual(p(False, 7.5, None, 0), "alta")
+        self.assertEqual(p(False, 5.0, None, 0.5), "alta")       # EPSS alto sobe
+        self.assertEqual(p(False, 5.0, None, 0.01), "media")
+        self.assertEqual(p(False, None, None, None), "baixa")
+
+
+class TestParse(unittest.TestCase):
+    def test_linhas(self):
+        txt = "\n".join([
+            "K\tos_id\tdebian", "K\tos_name\tDebian 13", "K\treboot_required\t1",
+            "S\tplesk\tpresent", "S\tplesk\t18.0.83", "S\tdocker\t29.1",
+            "P\tlibssl3t64\t3.0.1\t3.0.2\t1\tdebian-security",
+            "R\tlibssl3t64\topenssl",
+            "X\tplesk\tnova release: PLESK_18_0_84",
+            "END"])
+        fatos, pacs, stacks, advs = collect.parse(txt)
+        self.assertEqual(fatos["os_name"], "Debian 13")
+        self.assertEqual(fatos["stack_pendente"], ["plesk: nova release: PLESK_18_0_84"])
+        st = {s["nome"]: s["versao"] for s in stacks}
+        self.assertEqual(st["plesk"], "18.0.83")          # a versão rica vence o "present"
+        self.assertEqual(len([s for s in stacks if s["nome"] == "plesk"]), 1)
+        self.assertEqual(pacs[0]["nome"], "libssl3t64")
+        self.assertTrue(pacs[0]["seg"])
+        self.assertEqual(pacs[0]["fonte"], "openssl")
+
+
+class TestConfig(unittest.TestCase):
+    def _cfg(self, texto):
+        d = tempfile.mkdtemp()
+        p = Path(d, "config.toml")
+        p.write_text(texto)
+        return config.carregar(p)
+
+    def test_exemplo_carrega(self):
+        cfg = config.carregar(RAIZ / "config.example.toml")
+        self.assertEqual(cfg.politica["modo"], "relatorio")
+        self.assertFalse(cfg.remoto)
+
+    def test_grupo_e_host(self):
+        cfg = self._cfg('''
+[politica]
+modo = "criticas"
+[[grupo]]
+nome = "lab"
+hosts = ["lab-*"]
+modo = "tudo"
+[[host]]
+nome = "lab-1"
+endereco = "198.51.100.1"
+[[host]]
+nome = "web"
+endereco = "198.51.100.2"
+reboot = "perguntar"
+''')
+        h = {x.nome: x for x in cfg.hosts}
+        self.assertEqual(h["lab-1"].grupo, "lab")
+        self.assertEqual(h["lab-1"].modo, "tudo")
+        self.assertEqual(h["web"].modo, "criticas")
+        self.assertEqual(h["web"].reboot, "perguntar")
+        # pedido na mensagem vence a config; protegido força relatório
+        self.assertEqual(config.modo_efetivo(h["web"], "tudo"), "tudo")
+        self.assertEqual(config.modo_efetivo(h["web"], None), "criticas")
+
+    def test_protegido(self):
+        cfg = self._cfg('[[host]]\nnome = "erp"\nendereco = "x"\nprotegido = true\n')
+        self.assertEqual(config.modo_efetivo(cfg.hosts[0], "tudo"), "relatorio")
+
+    def test_proprio_vira_local_so_no_controle(self):
+        txt = ('[controle]\nonde = "remoto"\nremoto = "ssh://root@controle.exemplo.com:2222"\n'
+               'proprio = "ctl"\n[[host]]\nnome = "ctl"\nendereco = "198.51.100.9"\n')
+        os.environ.pop("AT_NO_CONTROLE", None)
+        self.assertFalse(self._cfg(txt).hosts[0].local)        # no PC: é um host remoto qualquer
+        os.environ["AT_NO_CONTROLE"] = "1"
+        try:
+            self.assertTrue(self._cfg(txt).hosts[0].local)     # no controle: roda local
+        finally:
+            os.environ.pop("AT_NO_CONTROLE", None)
+
+    def test_erros(self):
+        for ruim in ('[politica]\nmodo = "talvez"\n',
+                     '[[host]]\nnome = "a"\nendereço = "x"\n',
+                     '[controle]\nonde = "remoto"\n',
+                     '[politica]\nplesk_release = "latest"\n',
+                     '[secao_errada]\nx = 1\n'):
+            with self.assertRaises(config.ConfigError, msg=ruim):
+                self._cfg(ruim)
+
+
+class TestExperts(unittest.TestCase):
+    def setUp(self):
+        os.environ["AT_CONFIG_DIR"] = tempfile.mkdtemp()   # sem especialidades do usuário
+
+    def tearDown(self):
+        os.environ.pop("AT_CONFIG_DIR", None)
+
+    def test_embutidas_validas(self):
+        e = experts.carregar({})
+        for nome in ("plesk", "cpanel", "proxmox-ve", "proxmox-backup", "docker", "pm2", "imunify360"):
+            self.assertIn(nome, e)
+            self.assertTrue((e[nome].pasta / "NOTES.md").exists(), nome)
+        self.assertTrue(e["proxmox-ve"].hipervisor)
+        self.assertEqual(e["proxmox-ve"].upgrade_so, "completo")
+
+    def test_opcoes_do_usuario(self):
+        e = experts.carregar({"plesk": {"release": "current"}, "cpanel": {"ativa": False}})
+        self.assertIn("--select-release-current", e["plesk"].render(e["plesk"].atualizar))
+        self.assertNotIn("cpanel", e)
+        with self.assertRaises(config.ConfigError):
+            experts.carregar({"plesk": {"inexistente": 1}})
+        with self.assertRaises(config.ConfigError):
+            x = experts.carregar({"plesk": {"release": "latest; rm -rf /"}})
+            x["plesk"].render(x["plesk"].atualizar)
+
+    def test_shell_dolar_chaves_intacto(self):
+        e = experts.carregar({})
+        self.assertIn("${Version}", e["proxmox-backup"].render(e["proxmox-backup"].versao))
+
+    def test_especialidade_do_usuario_substitui(self):
+        d = Path(os.environ["AT_CONFIG_DIR"], "experts", "plesk")
+        d.mkdir(parents=True)
+        (d / "expert.toml").write_text('nome = "plesk"\ndescricao = "minha"\ntipo = "painel"\n'
+                                       'detectar = "true"\n')
+        self.assertEqual(experts.carregar({})["plesk"].descricao, "minha")
+
+    def test_scripts_gerados_validos(self):
+        e = experts.carregar({})
+        for nome, s in (("coleta", collect.script(e)),
+                        ("upgrade", apply.script_upgrade(e, list(e)))):
+            self.assertNotIn("@@ESPECIALIDADES", s, nome)
+            r = subprocess.run(["sh", "-n"], input=s, text=True, capture_output=True)
+            self.assertEqual(r.returncode, 0, f"{nome}: {r.stderr}")
+
+    def test_scripts_remotos_sintaxe(self):
+        for f in (RAIZ / "remote").glob("*.sh"):
+            r = subprocess.run(["sh", "-n", str(f)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, f"{f.name}: {r.stderr}")
+
+
+class TestExtrairCVEs(unittest.TestCase):
+    def test_ids_links_texto(self):
+        ids, avisos = cves.extrair_cves([
+            "https://nvd.nist.gov/vuln/detail/CVE-2024-6387", "cve-2024-3094",
+            "falha CVE-2024-6387 e CVE-2023-38408", "nada aqui"], buscar=False)
+        self.assertEqual(ids, ["CVE-2024-6387", "CVE-2024-3094", "CVE-2023-38408"])
+        self.assertEqual(len(avisos), 1)
+
+
+class TestRelatorio(unittest.TestCase):
+    def test_frota_vazia_e_com_host(self):
+        from atualizem import db, report
+        os.environ["AT_STATE_DIR"] = tempfile.mkdtemp()
+        try:
+            con = db.conectar()
+            cfg = config.carregar(RAIZ / "config.example.toml")
+            self.assertIn("Nada pendente", report.markdown(report.dados(con, cfg.hosts)))
+            d = tempfile.mkdtemp()
+            Path(d, "c.toml").write_text('[[host]]\nnome = "web"\nendereco = "198.51.100.3"\n')
+            hs = config.carregar(Path(d, "c.toml")).hosts
+            md = report.markdown(report.dados(con, hs))
+            self.assertIn("| ⚪ | web |", md)
+            self.assertIn("sem acesso", md)
+        finally:
+            os.environ.pop("AT_STATE_DIR", None)
+
+
+class TestKernel(unittest.TestCase):
+    def test_metapacotes(self):
+        from atualizem.plan import KERNEL_FONTE, KERNEL_META
+        self.assertTrue(KERNEL_FONTE.match("linux-image-6.1.0-30-amd64"))
+        self.assertFalse(KERNEL_FONTE.match("libc6"))
+        for m in ("linux-image-amd64", "linux-headers-generic", "linux-image-virtual-hwe-24.04"):
+            self.assertTrue(KERNEL_META.match(m), m)
+        self.assertFalse(KERNEL_META.match("linux-image-6.1.0-30-amd64"))
+
+
+class TestSemDadosPessoais(unittest.TestCase):
+    """O repositório é público: nada de IP privado ou nome de cliente nos arquivos versionados."""
+
+    def test_sem_ips_privados(self):
+        padrao = re.compile(r"\b(10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+)\b")
+        for f in RAIZ.rglob("*"):
+            if f.is_file() and ".git" not in f.parts and f.suffix in (".py", ".md", ".toml", ".sh"):
+                achados = [m.group(0) for m in padrao.finditer(f.read_text(errors="ignore"))]
+                self.assertEqual(achados, [], f"{f.relative_to(RAIZ)}: {achados}")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,6 @@
+nome = "imunify360"
+descricao = "Imunify360 / alt-php (CloudLinux/TuxCare) em servidores de hospedagem"
+tipo = "app"
+detectar = "command -v imunify360-agent || ls -d /opt/alt/php*"
+versao = "imunify360-agent version 2>/dev/null || echo alt-php"
+palavras_cve = ["Imunify360", "alt-php", "PHP"]

@@ -1,0 +1,6 @@
+nome = "docker"
+descricao = "Docker Engine (o pacote do SO; imagens não são atualizadas)"
+tipo = "plataforma"
+detectar = "command -v docker"
+versao = "docker --version | sed 's/Docker version //;s/,.*//'"
+palavras_cve = ["Docker Engine", "containerd", "runc", "BuildKit"]

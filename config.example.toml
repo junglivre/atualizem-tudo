@@ -1,0 +1,108 @@
+# atualizem-tudo — configuração
+# Fica em ~/.config/atualizem-tudo/config.toml (crie com: atualizem configurar)
+# Referência completa: references/configuration.md
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 1. ONDE O MOTOR RODA
+# ─────────────────────────────────────────────────────────────────────────────
+[controle]
+onde = "local"                 # local  = nesta máquina (precisa alcançar os servidores daqui)
+                               # remoto = num servidor de controle que já alcança tudo
+                               #          (VPNs, malhas, IPs internos) e roda o agendamento
+# remoto = "controle"          # alias do ~/.ssh/config, usuario@host, ou ssh://usuario@host:porta
+# proprio = "controle"         # se o servidor de controle também está na lista: o nome dele
+                               # (lá ele roda local, sem ssh em si mesmo)
+# dir = "/opt/atualizem-tudo"  # onde o motor fica no servidor de controle
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 2. POLÍTICA PADRÃO (vale para todos; grupos e hosts podem sobrescrever)
+# ─────────────────────────────────────────────────────────────────────────────
+[politica]
+modo = "relatorio"        # relatorio = mostra o plano e pergunta antes de aplicar
+                          # criticas  = aplica sozinho as CVEs urgentes/críticas/altas; o resto pergunta
+                          # tudo      = aplica tudo (sempre com preflight, canário e verificação)
+                          # (se o pedido disser o modo, o pedido vence a config)
+upgrade = "seguro"        # seguro   = apt upgrade (nunca remove pacote)
+                          # completo = dist-upgrade (instala kernel/pacote novo; remoção ainda bloqueia)
+reboot = "nunca"          # nunca | perguntar | auto  (reboot é sempre um comando separado)
+servicos = "listar"       # listar = só avisa os serviços presos na biblioteca antiga
+                          # reiniciar = reinicia esses serviços (needrestart) — o patch só vale depois disso
+stacks = true             # roda as especialidades (Plesk, cPanel…) na onda geral
+hipervisor = "confirmar"  # Proxmox: confirmar | auto  (sempre um nó por vez)
+protegido = false         # true = nunca roda sozinho, só com o host nomeado e confirmado
+paralelo = 4              # hosts ao mesmo tempo (o primeiro de cada lote vai sozinho: canário)
+
+[cve]
+dias_noticias = 14        # janela da busca por CVEs novas na web (feita pela skill)
+epss_alto = 0.10          # EPSS ≥ 10% sobe a CVE para prioridade alta
+cache_horas = 12          # cache do catálogo CISA KEV
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 3. SERVIDORES — use a forma 1, a forma 2, ou as duas juntas
+# ─────────────────────────────────────────────────────────────────────────────
+
+# FORMA 1: o que já está no seu ~/.ssh/config.
+# Cada `Host` concreto vira um servidor. VPN, bastion (ProxyJump), porta, usuário e chave
+# continuam no ssh_config. Se `ssh web01` funciona, o atualizem-tudo também funciona.
+# (com controle remoto, vale o ~/.ssh/config DO servidor de controle)
+[ssh_config]
+usar = false
+incluir = ["*"]                              # globs: ["web-*", "db01"]
+excluir = ["github.com", "gitlab.com", "bitbucket.org"]
+# arquivo = "~/.ssh/config"
+
+# FORMA 2: declaração explícita, sem mexer no ssh_config.
+# [[host]]
+# nome = "web01"
+# endereco = "203.0.113.10"      # IP, DNS, IP do Tailscale/NetBird/WireGuard/OpenVPN
+# porta = 22                     # ou: portas = [22, 2222]  (tenta em ordem)
+# usuario = "root"               # sem root? use um usuário com sudo sem senha (NOPASSWD)
+# jump = "bastiao"               # opcional: ProxyJump (alias ou usuario@host:porta)
+# grupo = "producao"             # opcional: força o grupo
+# reboot = "perguntar"           # qualquer chave da [politica] pode vir aqui
+#
+# [[host]]
+# nome = "este-servidor"
+# local = true                   # a própria máquina de controle (sem ssh)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 4. GRUPOS (opcional): política por padrão de nome. Primeiro grupo que casar vence.
+# ─────────────────────────────────────────────────────────────────────────────
+# [[grupo]]
+# nome = "producao"
+# hosts = ["web*", "db*"]
+# modo = "relatorio"
+# reboot = "perguntar"
+#
+# [[grupo]]
+# nome = "lab"
+# hosts = ["lab-*", "teste*"]
+# modo = "tudo"
+# upgrade = "completo"
+# reboot = "auto"
+#
+# [[grupo]]
+# nome = "cliente-sensivel"
+# hosts = ["erp-*"]
+# protegido = true
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 5. ESPECIALIDADES (opcional) — o que a ferramenta sabe de cada stack
+# Lista: atualizem especialidades · Criar uma nova: atualizem especialidade-nova <nome>
+# Referência: references/experts.md
+# ─────────────────────────────────────────────────────────────────────────────
+# [especialidades.plesk]
+# release = "current"            # latest (padrão) = última release | current = só correções
+#
+# [especialidades.cpanel]
+# ativa = false                  # desliga uma especialidade
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 6. AVISOS (opcional) — usados pelo `atualizem vigiar` (timer). Segredo pode vir de env:
+# ─────────────────────────────────────────────────────────────────────────────
+[avisos]
+# ntfy = "https://ntfy.sh/meu-topico-secreto"
+# discord = "env:AT_DISCORD_URL"
+# slack = "https://hooks.slack.com/services/…"
+# webhook = "https://meu.servico/endpoint"     # POST JSON {titulo, texto}
+# telegram = { token = "env:AT_TELEGRAM_TOKEN", chat_id = "123456" }

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Lançador: roda o motor a partir da pasta da skill, sem instalar nada (Python 3.11+ stdlib).
+d=$(dirname "$(readlink -f "$0")")/..
+PYTHONPATH="$d${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m atualizem "$@"

@@ -1,0 +1,17 @@
+nome = "plesk"
+descricao = "Painel Plesk Obsidian (Linux)"
+tipo = "painel"
+detectar = "[ -r /usr/local/psa/version ]"
+versao = "awk '{print $1}' /usr/local/psa/version"
+# checar: vazio de propósito — `plesk installer --check-updates` leva 1–3 min por host (roda apt-get update
+# em todos os repositórios) e segura o lock do installer. A verificação fica no `simular`.
+simular = "plesk installer update plesk --dry-run 2>&1 | grep -E '^\\[[IUR]\\]|No additional|BUSY|ERROR' ; plesk installer --select-product-id plesk --check-updates 2>&1 | grep -E '^plesk ' | grep -v 'currently installed' | sed 's/^/nova release: /'"
+atualizar = "plesk installer --select-release-{{release}} --upgrade-installed-components"
+verificar = "plesk version >/dev/null"
+quando = "depois-do-so"
+palavras_cve = ["Plesk", "Plesk Obsidian"]
+timeout_min = 90
+documentacao = "https://docs.plesk.com/en-US/obsidian/deployment-guide/plesk-installation-and-upgrade-on-single-server/"
+
+[opcoes]
+release = "latest"   # latest = última release (pode trocar de versão) | current = só correções da atual

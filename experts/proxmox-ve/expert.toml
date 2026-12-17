@@ -1,0 +1,10 @@
+nome = "proxmox-ve"
+descricao = "Hipervisor Proxmox VE"
+tipo = "hipervisor"
+detectar = "command -v pveversion"
+versao = "pveversion | head -n1 | cut -d/ -f2"
+quando = "depois-do-so"
+um_por_vez = true
+upgrade_so = "completo"
+palavras_cve = ["Proxmox VE", "pve-manager", "qemu-server", "QEMU", "LXC"]
+documentacao = "https://pve.proxmox.com/wiki/Package_Repositories"

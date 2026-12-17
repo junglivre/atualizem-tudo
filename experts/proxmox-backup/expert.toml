@@ -1,0 +1,9 @@
+nome = "proxmox-backup"
+descricao = "Proxmox Backup Server"
+tipo = "plataforma"
+detectar = "command -v proxmox-backup-manager"
+versao = "dpkg-query -W -f='${Version}' proxmox-backup-server"
+um_por_vez = true
+upgrade_so = "completo"
+palavras_cve = ["Proxmox Backup Server"]
+documentacao = "https://pbs.proxmox.com/docs/"
