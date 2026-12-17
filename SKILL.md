@@ -85,7 +85,10 @@ Servidor novo depois do setup: `"$AT" adicionar …`; se há chave dedicada, `"$
 | "só o crítico", "só as CVEs", "o urgente agora", "só segurança" | `criticas` |
 | "atualiza tudo", "manda ver em tudo", "pode atualizar geral" | `tudo` |
 
-Invocar a skill pelo nome (`/atualizem-tudo`) **não** é pedido de modo — use a config.
+Invocar a skill pelo nome **não** é pedido de modo: `/atualizem-tudo` e o grito "atualizem tudo!"
+(sozinho, sem mais nada) usam a config. Só vira `tudo` quando a pessoa deixa claro que quer aplicar
+geral ("atualiza tudo, pode aplicar", "manda ver em tudo"). Na dúvida, siga a config e pergunte
+antes de aplicar o que ela não libera.
 Hosts `protegido` ficam em `relatorio` em qualquer modo, salvo se o usuário nomear o host e confirmar.
 
 ## 2. Inteligência de CVE (sempre primeiro)
