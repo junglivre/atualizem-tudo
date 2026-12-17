@@ -49,8 +49,10 @@ if [ "$OS" = FreeBSD ]; then
   [ -r /etc/platform ] && k appliance "$(head -n1 /etc/platform)"        # pfSense
   [ -d /usr/local/opnsense ] && k appliance opnsense
   [ -r /etc/version ] && grep -qi truenas /etc/version 2>/dev/null && k appliance truenas
-  have jls && s jails "$(jls name 2>/dev/null | wc -l | tr -d ' '): $(jls name 2>/dev/null | head -20 | tr '\n' ',' | sed 's/,$//')"
-  [ -e /dev/vmm ] && s bhyve "$(ls /dev/vmm 2>/dev/null | wc -l | tr -d ' ') VM(s)"
+  nj=$(jls name 2>/dev/null | wc -l | tr -d ' ')
+  [ "${nj:-0}" -gt 0 ] && s jails "$nj: $(jls name 2>/dev/null | head -20 | tr '\n' ',' | sed 's/,$//')"
+  nv=$(ls /dev/vmm 2>/dev/null | wc -l | tr -d ' ')
+  [ "${nv:-0}" -gt 0 ] && s bhyve "$nv VM(s)"
 else
   k uptime_s "$(cut -d. -f1 /proc/uptime 2>/dev/null)"
   v=$(systemd-detect-virt 2>/dev/null); k virt "${v:-unknown}"
@@ -126,7 +128,7 @@ w=$($T find /var/www /home /srv -maxdepth 4 -name wp-config.php 2>/dev/null | wc
 have tailscale && s tailscale "$(tailscale version 2>/dev/null | first)"
 have netbird && s netbird "$(netbird version 2>/dev/null | first)"
 have openvpn && s openvpn "$(openvpn --version 2>/dev/null | first | awk '{print $2}')"
-have wg && s wireguard present
+have wg && [ -n "$(wg show interfaces 2>/dev/null)" ] && s wireguard "$(wg show interfaces 2>/dev/null | wc -w | tr -d ' ') interface(s)"
 have cloudflared && s cloudflared "$(cloudflared --version 2>/dev/null | first)"
 svc tacticalagent && s tacticalrmm-agent active
 svc wazuh-agent && s wazuh-agent active
@@ -222,8 +224,11 @@ elif have pkg && [ "$OS" != Linux ]; then
     /to be UPGRADED:/ { up = 1; next }
     /^[A-Za-z]/ { up = 0 }
     up && /: .* -> / { n = $1; sub(/:$/, "", n); printf "P\t%s\t%s\t%s\t0\tpkg\n", n, $2, $4 }'
-  # sistema base (só RELEASE com freebsd-update)
-  if [ "$OS" = FreeBSD ] && have freebsd-update && freebsd-version -u 2>/dev/null | grep -q RELEASE; then
+  # sistema base: pkgbase (FreeBSD-* no próprio pkg, padrão no 15+) ou freebsd-update (RELEASE)
+  if [ "$OS" = FreeBSD ] && pkg info -e FreeBSD-runtime 2>/dev/null; then
+    k freebsd_base pkgbase
+  elif [ "$OS" = FreeBSD ] && have freebsd-update && freebsd-version -u 2>/dev/null | grep -q RELEASE; then
+    k freebsd_base freebsd-update
     if [ "$REFRESH" = 1 ]; then
       PAGER=cat freebsd-update --not-running-from-cron fetch >/dev/null 2>&1
     fi

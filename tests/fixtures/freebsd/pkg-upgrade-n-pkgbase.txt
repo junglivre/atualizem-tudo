@@ -1,0 +1,14 @@
+Checking for upgrades (3 candidates): 100%
+Processing candidates (3 candidates): 100%
+The following 3 package(s) will be affected (of 0 checked):
+
+Installed packages to be UPGRADED:
+	curl: 8.4.0 -> 8.11.1
+	FreeBSD-runtime: 15.2p1 -> 15.2p2 [FreeBSD-base]
+	py311-requests: 2.31.0 -> 2.32.3 [FreeBSD]
+	nginx: 1.24.0_14,3 -> 1.26.2_1,3
+
+Installed packages to be REMOVED:
+	oldthing: 1.0
+
+Number of packages to be upgraded: 3

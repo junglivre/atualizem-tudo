@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0 — 2026-12-17
+
+- `atualizem adicionar`, `remover` e `definir`: cadastram servidores e mudam a política sem abrir o
+  arquivo. Preservam os comentários, validam antes de gravar (desfazem se a config não carregar),
+  testam o acesso do host novo e, no modo remoto, reenviam a config ao servidor de controle.
+- Chave SSH dedicada da ferramenta, a mesma para todos os servidores (`[ssh] chave`, `so_chave`):
+  `atualizem chave criar | instalar | mostrar`. No modo remoto a chave é gerada no servidor de
+  controle e a parte privada não sai de lá. Funciona com `jump`. A skill sugere isso só no setup inicial.
+- FreeBSD 15+ com **pkgbase**: o base vem em pacotes `FreeBSD-*` no `pkg` (marcados como
+  segurança, atualizados na onda geral) e o `freebsd-update` não é chamado. Fato `freebsd_base`.
+- FreeBSD testado em VM real, com as imagens oficiais: 14.5 (ZFS, `freebsd-update`) e 15.2 (UFS,
+  pkgbase). Coleta, CVEs do `pkg audit`, ondas 1-2-3 aplicadas, base atualizado e reboot verificado.
+- Correção: jails, bhyve e WireGuard só contam como stack quando há jail, VM ou interface ativa
+  (o `wg` vem no base do FreeBSD 14+).
+
 ## 0.2.0 — 2026-12-17
 
 - **Alpine (apk)**: coleta, CVEs pelo OSV.dev (`Alpine:vX.Y`, por pacote de origem), ondas com

@@ -50,7 +50,8 @@ def parse(texto):
         # pkg audit (VuXML) diz quais pacotes instalados estão vulneráveis
         vulneraveis = {a["pacote"] for a in advs}
         for p in pacotes:
-            if p["nome"] in vulneraveis or p["nome"] == "FreeBSD-base":
+            # sistema base: FreeBSD-base (freebsd-update) ou FreeBSD-* (pkgbase) = SA/errata
+            if p["nome"] in vulneraveis or p["nome"].startswith("FreeBSD-"):
                 p["seg"] = True
     return fatos, pacotes, stacks, advs
 

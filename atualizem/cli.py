@@ -1,16 +1,21 @@
 """CLI do atualizem-tudo. Saída em texto para gente e --json para a skill."""
 import argparse
 import json
+import os
+import shlex
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
 
 from . import VERSAO, apply, notify, check, collect, control, cves, db, discover, experts, plan, reboot, report, ssh
 from .config import ConfigError, arquivo_config, carregar, dir_estado, selecionar
+from .ssh import OPTS
 
 RAIZ = Path(__file__).resolve().parent.parent
-LOCAIS = {"configurar", "descobrir", "instalar-controle", "versao", "especialidade-nova"}   # nunca são repassados ao controle
+LOCAIS = {"configurar", "descobrir", "instalar-controle", "versao", "especialidade-nova",
+          "adicionar", "remover", "definir"}   # nunca são repassados ao controle
 
 
 def out(dados, a, texto=None):
@@ -30,6 +35,129 @@ def cmd_configurar(a):
     shutil.copy(RAIZ / "config.example.toml", dst)
     dst.chmod(0o600)
     print(f"config criada em {dst}\nPróximos passos: atualizem descobrir → editar a config → atualizem testar")
+
+
+# ---------------- editar a config sem abrir o arquivo ----------------
+def _destino(txt):
+    """user@host:porta, ssh://user@host:porta ou só host → (usuario, endereco, porta)."""
+    import re as _re
+    m = _re.match(r"^(?:ssh://)?(?:([^@/]+)@)?(\[[^\]]+\]|[^:/]+)(?::(\d+))?/?$", txt)
+    if not m:
+        sys.exit(f"destino inválido: {txt} (use usuario@host:porta)")
+    u, h, p = m.groups()
+    return u, h.strip("[]"), int(p) if p else None
+
+
+def _sincronizar(cfg):
+    if cfg.remoto and os.environ.get(control.NO_CONTROLE) != "1":
+        control.enviar_config(cfg)
+
+
+def cmd_adicionar(a, cfg):
+    from . import editar
+    u, endereco, porta = _destino(a.destino or a.nome)
+    campos = {"nome": a.nome, "endereco": None if endereco == a.nome else endereco,
+              "porta": a.porta or porta, "usuario": a.usuario or u, "jump": a.jump, "grupo": a.grupo_,
+              "notas": a.notas}
+    if a.portas:
+        campos["portas"] = [int(x) for x in a.portas.split(",")]
+        campos.pop("porta")
+    novo = editar.adicionar_host(cfg.caminho, campos, a.substituir)
+    h = next(x for x in novo.hosts if x.nome == a.nome)
+    print(f"{'atualizado' if a.substituir else 'adicionado'}: {h.nome} → {h.usuario + '@' if h.usuario else ''}"
+          f"{h.destino}{':' + str(h.porta) if h.porta else ''}{' via ' + h.jump if h.jump else ''}"
+          f"{' [' + h.grupo + ']' if h.grupo else ''}")
+    _sincronizar(novo)
+    if not a.sem_testar:
+        return main(["testar", a.nome])
+
+
+def cmd_remover(a, cfg):
+    from . import editar
+    for n in a.nomes:
+        cfg = editar.remover_host(cfg.caminho, n)
+        print(f"removido: {n}")
+    _sincronizar(cfg)
+
+
+def cmd_definir(a, cfg):
+    from . import editar
+    if "." not in a.chave:
+        sys.exit("use secao.chave, por exemplo: politica.modo, ssh.so_chave, controle.remoto")
+    secao, chave = a.chave.rsplit(".", 1)
+    v = a.valor
+    v = True if v == "true" else False if v == "false" else int(v) if v.isdigit() else v
+    cfg = editar.definir(cfg.caminho, secao, chave, v)
+    print(f"[{secao}] {chave} = {editar._valor(v)}")
+    _sincronizar(cfg)
+
+
+# ---------------- chave SSH dedicada ----------------
+CHAVE_PADRAO = "~/.config/atualizem-tudo/id_ed25519"
+
+
+def cmd_chave(a, cfg):
+    from . import editar
+    import tomllib
+    sshc = tomllib.loads(cfg.caminho.read_text()).get("ssh", {})
+    caminho = sshc.get("chave") or None
+    if a.acao == "criar":
+        caminho = caminho or CHAVE_PADRAO
+        gerar = (f"k={shlex.quote(caminho)}; k=$(eval echo $k); mkdir -p \"$(dirname \"$k\")\"; "
+                 f"[ -f \"$k\" ] || ssh-keygen -q -t ed25519 -N '' -C \"atualizem-tudo@$(hostname)\" -f \"$k\"; "
+                 f"chmod 600 \"$k\"; cat \"$k.pub\"")
+        if cfg.remoto and os.environ.get(control.NO_CONTROLE) != "1":
+            r = subprocess.run(["ssh", *OPTS, cfg.controle["remoto"], gerar], capture_output=True, text=True)
+            onde = f"no servidor de controle ({cfg.controle['remoto']})"
+        else:
+            r = subprocess.run(["sh", "-c", gerar], capture_output=True, text=True)
+            onde = "nesta máquina"
+        if r.returncode != 0 or not r.stdout.startswith("ssh-"):
+            sys.exit(f"não consegui criar a chave: {r.stderr.strip()[-300:]}")
+        cfg = editar.definir(cfg.caminho, "ssh", "chave", caminho)
+        _sincronizar(cfg)
+        print(f"chave dedicada {onde}: {caminho}\n(a parte privada não sai de lá)\n\n{r.stdout.strip()}\n")
+        print("Próximo passo: `atualizem chave instalar` coloca essa chave pública nos servidores,\n"
+              "usando o acesso que já funciona hoje. Depois, `atualizem definir ssh.so_chave true`\n"
+              "faz a ferramenta usar só ela.")
+        return
+    if not caminho:
+        sys.exit("nenhuma chave dedicada na config. Crie com: atualizem chave criar")
+    pub = Path(os.path.expanduser(caminho) + ".pub")
+    if not pub.exists():
+        sys.exit(f"não achei {pub} aqui. Rode `atualizem chave criar`.")
+    linha = pub.read_text().strip()
+    if a.acao == "mostrar":
+        print(linha)
+        return
+    hs = selecionar(cfg, a.hosts, a.grupo)
+    if not hs:
+        sys.exit("nenhum host selecionado")
+    corpo = linha.split()[1]
+    inst = ("umask 077; mkdir -p ~/.ssh; touch ~/.ssh/authorized_keys; "
+            f"grep -q {shlex.quote(corpo)} ~/.ssh/authorized_keys && echo JA || "
+            f"{{ echo {shlex.quote(linha)} >> ~/.ssh/authorized_keys && echo OK; }}")
+    import dataclasses
+    falhas = 0
+    for h in hs:
+        if h.local:
+            print(f"local  {h.nome}: roda sem SSH")
+            continue
+        rc, out, err = ssh.rodar(h, inst, timeout=40, sem_chave=True)
+        if "OK" not in out and "JA" not in out:
+            falhas += 1
+            print(f"FALHA  {h.nome}: {ssh.ultima_linha(err, rc)}")
+            continue
+        so = dataclasses.replace(h, so_chave=True)
+        rc2, out2, err2 = ssh.rodar(so, "echo OK", timeout=40)
+        ok = "OK" in out2
+        falhas += not ok
+        print(f"{'ok    ' if ok else 'FALHA '} {h.nome}: {'instalada' if 'OK' in out else 'já estava'}"
+              f"{'' if ok else ' — mas o login só com ela falhou: ' + ssh.ultima_linha(err2, rc2)}")
+    print(f"\n{len(hs) - falhas}/{len(hs)} aceitam a chave dedicada.")
+    if not falhas and not sshc.get("so_chave"):
+        print("Todos aceitam. Para usar só ela: atualizem definir ssh.so_chave true")
+    return 1 if falhas else 0
 
 
 def cmd_descobrir(a):
@@ -431,6 +559,27 @@ def main(argv=None):
 
     x = p("configurar", cmd_configurar, "cria a config a partir do exemplo", False, False, False)
     x.add_argument("--forcar", action="store_true")
+    x = p("adicionar", cmd_adicionar, "adiciona um servidor à config (e já testa)", False, False, False)
+    x.add_argument("nome")
+    x.add_argument("destino", nargs="?", help="usuario@host:porta (padrão: o próprio nome, ex. alias do ssh_config)")
+    x.add_argument("--porta", type=int)
+    x.add_argument("--portas", help="várias portas a tentar, ex. 22,2222")
+    x.add_argument("--usuario")
+    x.add_argument("--jump", help="salto: usuario@bastion:porta")
+    x.add_argument("--grupo", dest="grupo_")
+    x.add_argument("--notas")
+    x.add_argument("--substituir", action="store_true", help="troca um host que já existe")
+    x.add_argument("--sem-testar", action="store_true")
+    x = p("remover", cmd_remover, "tira servidores da config", False, False, False)
+    x.add_argument("nomes", nargs="+")
+    x = p("definir", cmd_definir, "muda uma opção da config: secao.chave valor", False, False, False)
+    x.add_argument("chave", help="ex.: politica.modo, politica.reboot, ssh.so_chave, controle.remoto")
+    x.add_argument("valor")
+    x = sub.add_parser("chave", help="chave SSH dedicada da ferramenta: criar | instalar | mostrar")
+    x.add_argument("acao", choices=["criar", "instalar", "mostrar"])
+    x.add_argument("hosts", nargs="*", help="instalar: nomes ou globs (padrão: todos)")
+    x.add_argument("--grupo", action="append")
+    x.set_defaults(fn=cmd_chave)
     p("descobrir", cmd_descobrir, "lista candidatos (ssh_config, known_hosts, histórico, Tailscale, NetBird)", False, False)
     x = p("hosts", cmd_hosts, "hosts da config com grupo e política", grupo=False)
     x.add_argument("--resolver", action="store_true", help="mostra usuário@host:porta via ssh -G")
@@ -483,7 +632,7 @@ def main(argv=None):
         cfg.experts = experts.carregar(cfg.especialidades)
     except ConfigError as e:
         sys.exit(f"config: {e}")
-    if a.cmd not in LOCAIS and control.deve_encaminhar(cfg):
+    if a.cmd not in LOCAIS and not (a.cmd == "chave" and a.acao == "criar") and control.deve_encaminhar(cfg):
         return control.encaminhar(cfg, argv)
     try:
         return a.fn(a, cfg) or 0

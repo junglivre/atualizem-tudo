@@ -49,13 +49,31 @@ tudo** — leia `references/configuration.md` e conduza a conversa:
    - **Forma 2 — `[[host]]`**: nome, endereço, porta, usuário, jump na própria config.
    Rode `"$AT" descobrir` (lê ssh_config, known_hosts, histórico do shell, Tailscale e NetBird — não
    conecta em nada) e mostre os candidatos em tabela. O usuário escolhe quais entram e em que grupo.
+   Cadastre pela CLI, sem abrir o arquivo (ela preserva os comentários, valida e testa o acesso):
+   `"$AT" adicionar <nome> [usuario@host:porta] [--grupo X] [--jump usuario@bastion:porta] [--notas …]`.
+   Para tirar: `"$AT" remover <nome>`.
 4. **Política**: modo padrão (`relatorio` | `criticas` | `tudo`), reboot (`nunca` | `perguntar` | `auto`),
-   grupos (`producao`, `lab`…), hosts `protegido`. Escreva a config com Edit, mantendo os comentários.
-5. Se `remoto`: `"$AT" instalar-controle` (envia motor, config e especialidades do usuário).
-6. `"$AT" testar` — todos precisam de SSH por chave e root (ou sudo sem senha). Resolva as falhas com
-   o usuário antes de seguir.
-7. Opcional: avisos (`[avisos]`, teste com `"$AT" avisar-teste`) e `"$AT" agendar` (timer diário que
+   grupos (`producao`, `lab`…), hosts `protegido`. Use `"$AT" definir politica.modo tudo`,
+   `"$AT" definir politica.reboot perguntar` etc. `[[grupo]]` e casos raros: Edit, mantendo os comentários.
+5. Se `remoto`: `"$AT" instalar-controle` (envia motor, config e especialidades do usuário). Depois
+   disso, `adicionar`/`remover`/`definir` já reenviam a config sozinhos.
+6. **Chave dedicada (sugira, só neste setup inicial).** Em vez da chave pessoal do usuário, a
+   ferramenta pode usar uma chave só dela, a mesma para todos os servidores: dá para revogar sem
+   mexer no acesso pessoal e aparece separada nos `authorized_keys` e logs. Pergunte uma vez; se
+   aceitar:
+   - `"$AT" chave criar` — gera ed25519 onde o motor roda (no servidor de controle, se `remoto`; a
+     parte privada não sai de lá) e grava `[ssh] chave` na config;
+   - `"$AT" chave instalar` — coloca a chave pública nos servidores usando o acesso que já funciona,
+     e confere o login só com ela;
+   - quando todos aceitarem: `"$AT" definir ssh.so_chave true`.
+   Se recusar, siga com o acesso atual e não volte a sugerir. Fora do setup inicial, só trate disso
+   se o usuário pedir.
+7. `"$AT" testar` — todos precisam de SSH por chave e root (ou sudo/doas sem senha). Resolva as
+   falhas com o usuário antes de seguir.
+8. Opcional: avisos (`[avisos]`, teste com `"$AT" avisar-teste`) e `"$AT" agendar` (timer diário que
    coleta, analisa e avisa CVE grave nova).
+
+Servidor novo depois do setup: `"$AT" adicionar …`; se há chave dedicada, `"$AT" chave instalar <nome>`.
 
 ## 1. Qual modo usar
 
@@ -111,7 +129,7 @@ e o que a notícia do dia afeta.
 Sistemas: Debian/Ubuntu/Proxmox (apt), RHEL-likes (dnf/yum), Alpine (apk) e FreeBSD (pkg +
 freebsd-update). As diferenças estão em `references/platforms.md`; as que importam na conversa:
 - **FreeBSD**: CVE sem versão nova aparece como "SEM CORREÇÃO" (mitigar). A atualização do sistema
-  base (`FreeBSD-base`) só roda na onda geral: consulte os FreeBSD Security Advisories para dizer o
+  base (`FreeBSD-base` via freebsd-update, ou os pacotes `FreeBSD-*` no pkgbase do 15+) só roda na onda geral: consulte os FreeBSD Security Advisories para dizer o
   que ela corrige. pfSense, OPNsense e TrueNAS são bloqueados de propósito.
 - **Alpine/FreeBSD** não têm systemd: a execução no alvo usa `nohup` (o motor cuida disso).
 

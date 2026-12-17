@@ -68,6 +68,8 @@ class Host:
     desativado: str = ""
     notas: str = ""
     timeout: int = 240
+    chave: str = ""            # chave SSH dedicada (vazio = a do agente / ~/.ssh/config)
+    so_chave: bool = False     # true = só a chave dedicada (IdentitiesOnly)
     refresh: bool = True
     politica: dict = field(default_factory=dict)
 
@@ -151,7 +153,7 @@ def carregar(caminho=None):
         except tomllib.TOMLDecodeError as e:
             raise ConfigError(f"{caminho}: TOML inválido: {e}") from e
 
-    extra = set(d) - {"controle", "politica", "cve", "ssh_config", "host", "grupo", "especialidades", "avisos"}
+    extra = set(d) - {"controle", "ssh", "politica", "cve", "ssh_config", "host", "grupo", "especialidades", "avisos"}
     if extra:
         raise ConfigError(f"{caminho}: seções desconhecidas {sorted(extra)} (veja references/configuration.md)")
     if "plesk_release" in d.get("politica", {}):
@@ -163,6 +165,8 @@ def carregar(caminho=None):
     if controle["onde"] == "remoto" and not controle.get("remoto"):
         raise ConfigError("[controle] onde = 'remoto' exige remoto = '<alias ssh do servidor de controle>'")
 
+    sshc = d.get("ssh", {})
+    _validar("ssh", sshc, {"chave", "so_chave"}, "[ssh]")
     politica = {**POLITICA_PADRAO, **d.get("politica", {})}
     _validar("politica", politica, set(POLITICA_PADRAO), "[politica]")
     cve = {"dias_noticias": 14, "epss_alto": 0.10, "cache_horas": 12, **d.get("cve", {})}
@@ -207,7 +211,8 @@ def carregar(caminho=None):
             # no servidor de controle, o host que é ele mesmo roda local (sem ssh em si mesmo)
             local=bool(raw.get("local")) or (raw["nome"] == controle.get("proprio") and no_controle),
             desativado=raw.get("desativado", ""), notas=raw.get("notas", ""),
-            timeout=raw.get("timeout", 240), refresh=raw.get("refresh", True), politica=pol))
+            timeout=raw.get("timeout", 240), refresh=raw.get("refresh", True), politica=pol,
+            chave=sshc.get("chave", ""), so_chave=bool(sshc.get("so_chave", False))))
     return Config(caminho, controle, politica, cve, avisos, out, d.get("especialidades", {}))
 
 

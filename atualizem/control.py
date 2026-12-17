@@ -37,6 +37,16 @@ def _tar():
     return buf.getvalue()
 
 
+def enviar_config(cfg, log=print):
+    alvo = cfg.controle["remoto"]
+    log(f"enviando a config para {alvo} …")
+    r = subprocess.run(["ssh", *OPTS, alvo, "mkdir -p ~/.config/atualizem-tudo && "
+                        "cat > ~/.config/atualizem-tudo/config.toml && chmod 600 ~/.config/atualizem-tudo/config.toml"],
+                       input=cfg.caminho.read_bytes(), capture_output=True)
+    if r.returncode != 0:
+        raise SystemExit(f"falhou ao copiar a config: {r.stderr.decode(errors='replace')[-300:]}")
+
+
 def instalar(cfg, log=print):
     alvo, d = cfg.controle["remoto"], cfg.controle["dir"]
     log(f"enviando o motor para {alvo}:{d} …")
@@ -46,12 +56,7 @@ def instalar(cfg, log=print):
     if b"OK" not in r.stdout:
         raise SystemExit(f"falhou: {r.stderr.decode(errors='replace').strip()[-300:]}\n"
                          "(o servidor de controle precisa de Python 3.11+)")
-    log("enviando a config …")
-    r = subprocess.run(["ssh", *OPTS, alvo, "mkdir -p ~/.config/atualizem-tudo && "
-                        "cat > ~/.config/atualizem-tudo/config.toml && chmod 600 ~/.config/atualizem-tudo/config.toml"],
-                       input=cfg.caminho.read_bytes(), capture_output=True)
-    if r.returncode != 0:
-        raise SystemExit(f"falhou ao copiar a config: {r.stderr.decode(errors='replace')[-300:]}")
+    enviar_config(cfg, log)
     from .config import dir_config
     meus = dir_config() / "experts"
     if meus.is_dir() and any(meus.iterdir()):

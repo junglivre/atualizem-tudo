@@ -49,8 +49,10 @@ elif have pkg && [ "$(uname -s)" != Linux ]; then
   pkg update -q || rc=$?
   # shellcheck disable=SC2086
   [ "$rc" -eq 0 ] && { pkg upgrade -y $PKGS || rc=$?; }
-  # sistema base (FreeBSD RELEASE): só na atualização geral, nunca em onda de pacote
+  # sistema base (FreeBSD RELEASE sem pkgbase): só na atualização geral, nunca em onda de pacote.
+  # Com pkgbase os pacotes FreeBSD-* já vieram no `pkg upgrade` acima.
   if [ "$rc" -eq 0 ] && [ -z "$PKGS" ] && [ "$(uname -s)" = FreeBSD ] && have freebsd-update \
+     && ! pkg info -e FreeBSD-runtime 2>/dev/null \
      && freebsd-version -u | grep -q RELEASE; then
     echo "AT-BASE freebsd-update"
     freebsd-update --not-running-from-cron fetch </dev/null >/dev/null || true

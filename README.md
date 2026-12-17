@@ -120,6 +120,7 @@ Para atualizar a skill: `git -C ~/.claude/skills/atualizem-tudo pull`.
 | "gera o relatório de segurança do cliente X" | relatório em Markdown: resumo, CVEs graves, situação por servidor, próximos passos |
 | "reinicia o web01" | reboot verificado (boot novo, serviços de volta) |
 | "ensina o atualizem a atualizar o GitLab" | cria uma especialidade nova |
+| "adiciona o servidor 203.0.113.10 porta 2222 no grupo cliente-x" | cadastra na config e testa o acesso |
 
 O modo pedido na mensagem vence a config. Sem pedido explícito, vale a config:
 
@@ -195,6 +196,15 @@ nome = "producao"
 hosts = ["web*", "db*"]
 modo = "relatorio"
 protegido = true
+```
+
+Sem abrir o arquivo:
+
+```bash
+atualizem adicionar web01 root@203.0.113.10:2222 --grupo producao   # já testa o acesso
+atualizem remover web01
+atualizem definir politica.reboot perguntar
+atualizem chave criar && atualizem chave instalar   # chave SSH só da ferramenta (opcional)
 ```
 
 O jeito de chegar em cada servidor fica com você: ssh_config, Tailscale, NetBird, WireGuard,
@@ -283,7 +293,7 @@ Os detalhes estão em [references/safety.md](references/safety.md).
 | Debian, Ubuntu, Proxmox VE/PBS | apt | OSV.dev | reboot pendente |
 | RHEL, Alma, Rocky, Oracle, Fedora | dnf / yum | errata (updateinfo) | needs-restarting |
 | **Alpine** | apk | OSV.dev | kernel novo pendente |
-| **FreeBSD** (e derivados com `pkg`) | pkg | `pkg audit` (VuXML) | `freebsd-update` |
+| **FreeBSD** 14 e 15 (e derivados com `pkg`) | pkg | `pkg audit` (VuXML) | pkgbase ou `freebsd-update` |
 
 Também cobre Plesk, cPanel/WHM, Proxmox e Docker Engine pelas especialidades. pfSense, OPNsense e
 TrueNAS são bloqueados: use o atualizador deles. Os detalhes de cada sistema estão em

@@ -14,6 +14,13 @@ onde = "local"                 # local  = nesta máquina (precisa alcançar os s
                                # (lá ele roda local, sem ssh em si mesmo)
 # dir = "/opt/atualizem-tudo"  # onde o motor fica no servidor de controle
 
+# Chave SSH só da ferramenta, a mesma para todos os servidores (em vez da sua chave pessoal).
+# `atualizem chave criar` gera e preenche; `atualizem chave instalar` põe nos servidores.
+# [ssh]
+# chave = "~/.config/atualizem-tudo/id_ed25519"   # caminho onde o motor roda
+# so_chave = false               # true = usa só essa chave (IdentitiesOnly); antes disso, a
+                                 # do agente/ssh_config continua valendo como reserva
+
 # ─────────────────────────────────────────────────────────────────────────────
 # 2. POLÍTICA PADRÃO (vale para todos; grupos e hosts podem sobrescrever)
 # ─────────────────────────────────────────────────────────────────────────────

@@ -71,7 +71,8 @@ if [ "$MODO" = pre ]; then
     [ "$rm" -gt 0 ] && b "a atualização removeria $rm pacote(s): $(printf '%s\n' "$sim" | awk '/to be REMOVED:/{r=1;next} /^[A-Za-z]/{r=0} r && NF{print $1}' | head -5 | tr '\n' ' ')"
     k pending "$(printf '%s\n' "$sim" | awk '/to be UPGRADED:/{u=1;next} /^[A-Za-z]/{u=0} u && / -> /' | wc -l | tr -d ' ')"
     k vulneraveis "$(pkg audit -q 2>/dev/null | wc -l | tr -d ' ')"
-    if [ "$OS" = FreeBSD ] && [ -z "$PKGS" ] && freebsd-update updatesready >/dev/null 2>&1; then
+    if [ "$OS" = FreeBSD ] && [ -z "$PKGS" ] && ! pkg info -e FreeBSD-runtime 2>/dev/null \
+       && freebsd-update updatesready >/dev/null 2>&1; then
       k base_pendente 1
     fi
   else

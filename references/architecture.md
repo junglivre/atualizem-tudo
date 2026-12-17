@@ -10,6 +10,7 @@ atualizem-tudo/
 ├── atualizem/               o motor
 │   ├── cli.py               comandos, argparse, saída texto/JSON, repasse ao controle
 │   ├── config.py            config TOML → Config/Host (política herdada, ssh_config, grupos)
+│   ├── editar.py            adicionar/remover/definir: edita o texto da config preservando comentários
 │   ├── ssh.py               ssh BatchMode, como_root (direto ou sudo -n), rodar()
 │   ├── collect.py           envia remote/collect.sh, interpreta as linhas TSV
 │   ├── db.py                SQLite: hosts, pacotes, stacks, vulns, cache, execucoes

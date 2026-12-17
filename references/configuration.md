@@ -11,6 +11,48 @@ Arquivo: `~/.config/atualizem-tudo/config.toml`. Para criar: `atualizem configur
 
 Depois de qualquer mudança: `atualizem hosts` (o que entrou e com qual política) e `atualizem testar`.
 
+## Sem abrir o arquivo
+
+A CLI edita a config preservando os comentários, valida antes de gravar (se a config resultante
+não carregar, o arquivo volta como estava; fica um `config.toml.bak`) e, com controle remoto,
+reenvia a config para o servidor de controle.
+
+```bash
+atualizem adicionar web01 root@203.0.113.10:2222 --grupo producao --notas "site"
+atualizem adicionar erp admin@198.51.100.20 --jump root@bastiao.exemplo.com:22
+atualizem adicionar meu-alias              # sem destino: o nome é o alias do ~/.ssh/config
+atualizem adicionar web01 203.0.113.11 --substituir
+atualizem remover web01
+atualizem definir politica.modo criticas
+atualizem definir politica.reboot perguntar
+atualizem definir controle.remoto ssh://root@controle.exemplo.com:2222
+```
+
+`adicionar` já roda o `testar` no host novo (`--sem-testar` para pular).
+
+## Chave SSH dedicada
+
+Em vez de a ferramenta entrar nos servidores com a sua chave pessoal, ela pode ter uma chave só
+dela, **a mesma para todos os servidores**. Vantagens: dá para revogar sem mexer no seu acesso,
+aparece separada no `authorized_keys` e nos logs de login, e no modo remoto a parte privada nunca
+sai do servidor de controle.
+
+```bash
+atualizem chave criar      # ed25519 onde o motor roda; grava [ssh] chave na config
+atualizem chave instalar   # põe a pública nos servidores usando o acesso atual e testa só com ela
+atualizem definir ssh.so_chave true   # quando todos aceitarem: só ela (IdentitiesOnly)
+atualizem chave mostrar    # imprime a pública (para colar em painel, cloud-init…)
+```
+
+```toml
+[ssh]
+chave = "~/.config/atualizem-tudo/id_ed25519"
+so_chave = false   # enquanto false, a chave do agente/ssh_config continua como reserva
+```
+
+Com `jump`, a mesma chave é usada no salto. Servidor novo: `atualizem adicionar …` e depois
+`atualizem chave instalar <nome>`.
+
 ## Pré-requisitos nos servidores
 
 - SSH **por chave** (o motor usa `BatchMode=yes`: nunca pede senha).

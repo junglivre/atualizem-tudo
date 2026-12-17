@@ -10,7 +10,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 
-from atualizem import apply, collect, config, cves, experts  # noqa: E402
+from atualizem import apply, collect, config, cves, experts, ssh  # noqa: E402
 
 
 class TestCVSS(unittest.TestCase):
@@ -228,6 +228,7 @@ FREEBSD = {
     "pkg": f"""case "$1" in
   audit) [ "$2" = -F ] && exit 0; [ "$2" = -q ] && {{ echo curl-8.4.0; exit 0; }}; cat {FIX}/freebsd/pkg-audit.txt;;
   upgrade) cat {FIX}/freebsd/pkg-upgrade-n.txt;;
+  info) exit 1;;
   *) exit 0;;
 esac""",
 }
@@ -258,6 +259,23 @@ class TestFreeBSD(unittest.TestCase):
         self.assertIn(("CVE-2024-35195", "py311-requests"), a)
         self.assertIn(("CVE-2099-0001", "sudo"), a)                # sem atualização: "sem correção"
 
+    def test_coleta_pkgbase(self):
+        """FreeBSD 15+: base vem em pacotes FreeBSD-*; nada de freebsd-update."""
+        cmds = dict(FREEBSD)
+        cmds["pkg"] = cmds["pkg"].replace("info) exit 1;;", "info) exit 0;;").replace(
+            f"cat {FIX}/freebsd/pkg-upgrade-n.txt",
+            f"cat {FIX}/freebsd/pkg-upgrade-n-pkgbase.txt")
+        cmds["freebsd-update"] = "echo NAO-DEVIA-RODAR >&2; exit 0"
+        d = _sistema_falso(cmds)
+        r = subprocess.run([str(d / "sh"), "-s"], input=(RAIZ / "remote" / "collect.sh").read_text(), text=True,
+                           capture_output=True, env={"PATH": str(d), "AT_OS_RELEASE": str(FIX / "freebsd" / "os-release")})
+        fatos, pacs, _, _ = collect.parse(r.stdout)
+        p = {x["nome"]: x for x in pacs}
+        self.assertEqual(fatos["freebsd_base"], "pkgbase")
+        self.assertNotIn("FreeBSD-base", p)
+        self.assertTrue(p["FreeBSD-runtime"]["seg"])
+        self.assertNotIn("NAO-DEVIA-RODAR", r.stderr)
+
     def test_preflight_bloqueia_remocao(self):
         out = self._rodar("preflight.sh", {"AT_MODO": "pre"})
         bloqueios = [l for l in out.splitlines() if l.startswith("B\t")]
@@ -270,6 +288,77 @@ class TestFreeBSD(unittest.TestCase):
         out = subprocess.run([str(d / "sh"), "-s"], input=(RAIZ / "remote" / "preflight.sh").read_text(),
                              text=True, capture_output=True, env={"PATH": str(d)}).stdout
         self.assertNotIn("appliance", out)
+
+
+class TestEditarConfig(unittest.TestCase):
+    BASE = """# minha config
+[controle]
+onde = "local"
+
+[politica]
+modo = "relatorio"   # comentário mantido
+# reboot = "nunca"
+
+# servidores
+[[host]]
+nome = "web1"
+endereco = "198.51.100.10"
+"""
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        self.c = self.d / "config.toml"
+        self.c.write_text(self.BASE)
+
+    def test_adicionar_remover(self):
+        from atualizem import editar
+        cfg = editar.adicionar_host(self.c, {"nome": "db1", "endereco": "198.51.100.11", "porta": 2222,
+                                             "usuario": "admin", "grupo": "cliente-x"})
+        h = {x.nome: x for x in cfg.hosts}["db1"]
+        self.assertEqual((h.destino, h.porta, h.usuario, h.grupo), ("198.51.100.11", 2222, "admin", "cliente-x"))
+        self.assertIn("# minha config", self.c.read_text())
+        with self.assertRaises(config.ConfigError):
+            editar.adicionar_host(self.c, {"nome": "db1", "endereco": "198.51.100.12"})
+        cfg = editar.adicionar_host(self.c, {"nome": "db1", "endereco": "198.51.100.12"}, substituir=True)
+        self.assertEqual({x.nome: x for x in cfg.hosts}["db1"].destino, "198.51.100.12")
+        self.assertEqual(self.c.read_text().count('nome = "db1"'), 1)
+        cfg = editar.remover_host(self.c, "db1")
+        self.assertEqual([x.nome for x in cfg.hosts], ["web1"])
+        self.assertIn("# servidores", self.c.read_text())
+
+    def test_definir(self):
+        from atualizem import editar
+        cfg = editar.definir(self.c, "politica", "modo", "tudo")
+        self.assertEqual(cfg.politica["modo"], "tudo")
+        self.assertIn("# comentário mantido", self.c.read_text())
+        cfg = editar.definir(self.c, "politica", "reboot", "perguntar")      # descomenta
+        self.assertEqual(cfg.politica["reboot"], "perguntar")
+        cfg = editar.definir(self.c, "ssh", "chave", "~/.config/atualizem-tudo/id_ed25519")  # seção nova
+        self.assertTrue(cfg.hosts[0].chave.endswith("id_ed25519"))
+        self.assertLess(self.c.read_text().index("[ssh]"), self.c.read_text().index("[[host]]"))
+
+    def test_valor_invalido_desfaz(self):
+        from atualizem import editar
+        antes = self.c.read_text()
+        with self.assertRaises(config.ConfigError):
+            editar.definir(self.c, "politica", "modo", "tudoooo")
+        self.assertEqual(self.c.read_text(), antes)
+
+    def test_ssh_com_chave_dedicada(self):
+        from atualizem import editar
+        cfg = editar.definir(self.c, "ssh", "chave", "/k/id")
+        cfg = editar.definir(self.c, "ssh", "so_chave", True)
+        h = cfg.hosts[0]
+        cmd = ssh.comando(h, "true")
+        self.assertIn("-i", cmd)
+        self.assertIn("IdentitiesOnly=yes", cmd)
+        self.assertNotIn("-i", ssh.comando(h, "true", sem_chave=True))
+        import dataclasses
+        j = ssh.comando(dataclasses.replace(h, jump="root@203.0.113.5:2200"), "true")
+        pc = next(x for x in j if x.startswith("ProxyCommand="))
+        self.assertIn("/k/id", pc)
+        self.assertIn("203.0.113.5", pc)
+        self.assertNotIn("-J", j)
 
 
 class TestKernel(unittest.TestCase):
