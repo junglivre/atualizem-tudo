@@ -182,3 +182,67 @@ def markdown(d, top=15, titulo="Relatório de segurança da frota"):
         passos.append("Corrigir os repositórios com erro e coletar de novo.")
     L += [f"{i}. {p}" for i, p in enumerate(passos, 1)] or ["Nada pendente. Manter a vigilância (`atualizem agendar`)."]
     return "\n".join(L) + "\n"
+
+
+# ---------------- aviso (Telegram, ntfy, Discord…) ----------------
+ROTULO = {"urgente": "URGENTE", "critica": "CRÍTICA", "alta": "ALTA", "media": "MÉDIA", "baixa": "BAIXA"}
+
+
+def aviso(con, novos, maximo=8):
+    """CVEs graves novas → (título, texto) para os canais de aviso. Agrupa por CVE (uma CVE em
+    vários servidores vira um item só), KEV e maior score primeiro, com pacote, versão e se já
+    existe atualização."""
+    chaves = {(n["host"], n["cve"]) for n in novos}
+    linhas = [r for r in con.execute("SELECT * FROM vulns WHERE prioridade IN ('urgente','critica')")
+              if (r["host"], r["cve"]) in chaves]
+    por = {}
+    for r in linhas:
+        por.setdefault(r["cve"], []).append(r)
+    ordem = sorted(por.values(), key=lambda rs: (-max(x["kev"] or 0 for x in rs),
+                                                  -max(x["score"] or 0 for x in rs), rs[0]["cve"]))
+    hosts = {r["host"] for r in linhas}
+    titulo = f"🚨 atualizem-tudo: {len(por)} CVE(s) grave(s) nova(s) em {len(hosts)} servidor(es)"
+    blocos = []
+    for rs in ordem[:maximo]:
+        r = rs[0]
+        cab = f"{r['cve']} — {ROTULO.get(r['prioridade'], r['prioridade'])}"
+        if any(x["kev"] for x in rs):
+            cab += " (KEV: explorada de fato)"
+        if r["cvss"]:
+            cab += f" · CVSS {r['cvss']:.1f}"
+        if r["epss"]:
+            cab += f" · EPSS {r['epss'] * 100:.0f}%"
+        b = [cab]
+        if r["resumo"]:
+            res = " ".join(r["resumo"].split())
+            b.append(res[:160] + ("…" if len(res) > 160 else ""))
+        # pacote e versões (as do primeiro pacote afetado; avisa se variam entre servidores)
+        pac = (r["pacotes"] or "").split()
+        if pac:
+            vers = set()
+            for x in rs:
+                p = (x["pacotes"] or "").split()
+                v = con.execute("SELECT atual, novo FROM pacotes WHERE host=? AND nome=?",
+                                (x["host"], p[0] if p else "")).fetchone()
+                if v:
+                    vers.add((v["atual"], v["novo"]))
+            nome = pac[0] + (f" (+{len(pac) - 1})" if len(pac) > 1 else "")
+            if len(vers) == 1:
+                at, nv = next(iter(vers))
+                b.append(f"pacote: {nome} {at} → {nv}" if nv else f"pacote: {nome} {at}")
+            else:
+                b.append(f"pacote: {nome} (versões variam por servidor)")
+        if all(x["corrigida"] for x in rs):
+            b.append("✅ tem atualização")
+        elif not any(x["corrigida"] for x in rs):
+            b.append("⚠️ SEM CORREÇÃO no repositório — precisa de mitigação")
+        else:
+            b.append("✅ atualização em parte dos servidores; ⚠️ sem correção nos outros")
+        hs = sorted({x["host"] for x in rs})
+        b.append(f"servidores ({len(hs)}): {', '.join(hs[:8])}{' …' if len(hs) > 8 else ''}")
+        blocos.append("\n".join(b))
+    if len(ordem) > maximo:
+        blocos.append(f"+{len(ordem) - maximo} outra(s): atualizem vulns")
+    blocos.append("Corrigir: peça \"atualizem tudo, só as críticas\" ou rode `atualizem aplicar --onda 1`.")
+    texto = "\n\n".join(blocos)
+    return titulo, texto[:3800]

@@ -86,7 +86,7 @@ def cmd_definir(a, cfg):
         sys.exit("use secao.chave, por exemplo: politica.modo, ssh.so_chave, controle.remoto")
     secao, chave = a.chave.rsplit(".", 1)
     v = a.valor
-    v = True if v == "true" else False if v == "false" else int(v) if v.isdigit() else v
+    v = True if v == "true" else False if v == "false" else int(v) if v.lstrip("-").isdigit() else v
     cfg = editar.definir(cfg.caminho, secao, chave, v)
     print(f"[{secao}] {chave} = {editar._valor(v)}")
     _sincronizar(cfg)
@@ -451,11 +451,10 @@ def cmd_vigiar(a, cfg):
     ja = set(db.cache_get(con, "avisados", 10 ** 9) or [])
     novos = [g for g in graves if f"{g['host']}|{g['cve']}" not in ja]
     if novos and cfg.avisos:
-        por = {}
-        for g in novos:
-            por.setdefault(g["host"], []).append(f"{g['cve']} ({g['prioridade']})")
-        texto = "\n".join(f"{h}: {', '.join(v[:6])}{' …' if len(v) > 6 else ''}" for h, v in por.items())
-        notify.enviar(cfg.avisos, f"atualizem-tudo: {len(novos)} CVE(s) grave(s) nova(s)", texto)
+        titulo, texto = report.aviso(con, novos)
+        for canal, ok, erro in notify.enviar(cfg.avisos, titulo, texto):
+            if not ok:
+                print(f"aviso {canal} FALHOU: {erro}", file=sys.stderr)
     db.cache_set(con, "avisados", sorted(ja | {f"{g['host']}|{g['cve']}" for g in graves}))
     con.commit()
     p = plan.montar(con, hs, cfg.experts, None)
@@ -467,10 +466,35 @@ def cmd_vigiar(a, cfg):
 
 
 def cmd_avisar(a, cfg):
+    """Manda (ou só mostra) um aviso no formato real, com as CVEs graves atuais da frota."""
+    con = db.conectar()
+    graves = con.execute("SELECT host, cve FROM vulns WHERE prioridade IN ('urgente','critica')").fetchall()
+    if graves:
+        titulo, texto = report.aviso(con, graves, maximo=a.maximo)
+        titulo = "[teste] " + titulo
+    else:
+        titulo, texto = "[teste] atualizem-tudo", "Nenhuma CVE grave na frota agora. Se você está lendo isso, os avisos funcionam."
+    if a.so_mostrar:
+        print(f"{titulo}\n\n{texto}")
+        return
     if not cfg.avisos:
         sys.exit("nenhum canal em [avisos] na config")
-    for canal, ok, erro in notify.enviar(cfg.avisos, "atualizem-tudo: teste", "Se você está lendo isso, os avisos funcionam."):
+    for canal, ok, erro in notify.enviar(cfg.avisos, titulo, texto):
         print(f"{canal}: {'ok' if ok else 'FALHOU ' + erro}")
+
+
+def cmd_telegram_chats(a, cfg):
+    tg = (cfg.avisos or {}).get("telegram") or {}
+    try:
+        chats = notify.telegram_chats(tg.get("token", "env:AT_TELEGRAM_TOKEN"))
+    except Exception as e:  # noqa: BLE001
+        sys.exit(f"telegram: {e}")
+    if not chats:
+        print("nenhuma conversa ainda. Mande /start para o bot (ou adicione-o ao grupo) e rode de novo.")
+    for cid, tipo, nome in chats:
+        print(f"{cid}\t{tipo}\t{nome}")
+    if chats:
+        print(f"\nPara usar: atualizem definir avisos.telegram.chat_id {chats[-1][0]}")
 
 
 def cmd_instalar(a, cfg):
@@ -614,7 +638,10 @@ def main(argv=None):
     x.add_argument("--saida", help="arquivo .md (padrão: pasta de estado/reports/)")
     x = p("vigiar", cmd_vigiar, "coleta + análise + aviso (para o timer)", False, False, False)
     x.add_argument("--aplicar", action="store_true", help="aplica as ondas automáticas da política")
-    p("avisar-teste", cmd_avisar, "testa os canais de aviso", False, False, False)
+    x = p("avisar-teste", cmd_avisar, "manda um aviso de teste no formato real (CVEs graves atuais)", False, False, False)
+    x.add_argument("--so-mostrar", action="store_true", help="só imprime a mensagem, não envia")
+    x.add_argument("--maximo", type=int, default=5, help="quantas CVEs no teste")
+    p("telegram-chats", cmd_telegram_chats, "lista as conversas do bot (para achar o chat_id)", False, False, False)
     p("instalar-controle", cmd_instalar, "envia motor e config ao servidor de controle remoto", False, False, False)
     x = p("agendar", cmd_agendar, "timer systemd do vigiar", False, False, False)
     x.add_argument("--quando", default="*-*-* 06:00:00")

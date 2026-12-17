@@ -198,7 +198,9 @@ ativa = false
 ## 6. `[avisos]`
 
 Usados pelo `atualizem vigiar` (timer) e pelo `atualizem avisar-teste`. Todos são opcionais. Qualquer
-valor pode vir do ambiente com `"env:VARIAVEL"`, para não deixar segredo no arquivo.
+valor pode vir de `"env:VARIAVEL"`, para não deixar segredo no arquivo. A variável é procurada no
+ambiente e depois em `~/.config/atualizem-tudo/segredos.env` (linhas `NOME=valor`, chmod 600) **onde
+o motor roda** (no servidor de controle, se `remoto`). O arquivo é o que funciona no timer do systemd.
 
 ```toml
 [avisos]
@@ -208,6 +210,34 @@ slack = "https://hooks.slack.com/services/…"
 webhook = "https://meu.servico/endpoint"          # POST JSON {"titulo": …, "texto": …}
 telegram = { token = "env:AT_TELEGRAM_TOKEN", chat_id = "123456" }
 ```
+
+O aviso só sai quando aparece CVE urgente ou crítica **nova** (que ainda não foi avisada). Uma CVE
+em vários servidores vira um item só, com as exploradas de fato (KEV) primeiro:
+
+```
+🚨 atualizem-tudo: 1 CVE(s) grave(s) nova(s) em 2 servidor(es)
+
+CVE-2024-6387 — URGENTE (KEV: explorada de fato) · CVSS 8.1 · EPSS 99%
+A security regression (CVE-2006-5051) was discovered in OpenSSH's server (sshd)…
+pacote: openssh-server (+1) 1:9.6p1-3ubuntu13 → 1:9.6p1-3ubuntu13.4
+✅ tem atualização                (ou: ⚠️ SEM CORREÇÃO no repositório — precisa de mitigação)
+servidores (2): web-12, db-01
+
+Corrigir: peça "atualizem tudo, só as críticas" ou rode `atualizem aplicar --onda 1`.
+```
+
+`atualizem avisar-teste` manda uma mensagem nesse formato com as CVEs graves atuais
+(`--so-mostrar` só imprime).
+
+**Telegram, passo a passo**
+
+1. No Telegram, fale com o @BotFather, `/newbot`, e guarde o token.
+2. Grave o token onde o motor roda, sem passar por chat nem histórico:
+   `read -rs T && echo "AT_TELEGRAM_TOKEN=$T" >> ~/.config/atualizem-tudo/segredos.env && chmod 600 ~/.config/atualizem-tudo/segredos.env`
+3. Mande `/start` para o bot (ou adicione-o a um grupo e mande uma mensagem lá).
+4. `atualizem definir avisos.telegram.token env:AT_TELEGRAM_TOKEN`
+5. `atualizem telegram-chats` mostra o `chat_id`; depois `atualizem definir avisos.telegram.chat_id <id>`.
+6. `atualizem avisar-teste`.
 
 `atualizem agendar --quando "*-*-* 06:00"` cria um timer systemd que coleta, analisa e avisa quando
 aparece CVE urgente/crítica **nova**. Com `--aplicar`, também aplica o que o modo de cada host

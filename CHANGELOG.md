@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.1 — 2026-12-17
+
+- **Correção: nenhum aviso era enviado.** `notify.enviar` usava um nome inexistente e quebrava em
+  todo canal (vigiar e avisar-teste).
+- Aviso novo: agrupado por CVE, KEV primeiro, com prioridade, CVSS, EPSS, resumo, pacote com versão
+  atual → nova, se tem atualização ou está sem correção, e os servidores afetados.
+- Segredos em `~/.config/atualizem-tudo/segredos.env` (para o timer e o modo remoto).
+- `atualizem telegram-chats` acha o `chat_id`; `avisar-teste` manda uma amostra real
+  (`--so-mostrar` só imprime).
+- "atualizem tudo!" sozinho segue a config, como `/atualizem-tudo`.
+
 ## 0.3.0 — 2026-12-17
 
 - `atualizem adicionar`, `remover` e `definir`: cadastram servidores e mudam a política sem abrir o

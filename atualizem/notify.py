@@ -2,6 +2,9 @@
 
 Segredos (token do Telegram, URLs de webhook) podem vir de variável de ambiente:
   discord = "env:AT_DISCORD_URL"
+A variável é procurada no ambiente e, se não estiver lá, em ~/.config/atualizem-tudo/segredos.env
+(linhas NOME=valor, chmod 600). O arquivo serve para o timer do systemd e para os comandos
+repassados ao servidor de controle, que não herdam o ambiente de quem chamou.
 """
 import json
 import os
@@ -14,10 +17,43 @@ def _ascii(t):
     return unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()
 
 
+def _segredos():
+    from .config import dir_config
+    f = dir_config() / "segredos.env"
+    out = {}
+    try:
+        for linha in f.read_text().splitlines():
+            linha = linha.strip()
+            if linha and not linha.startswith("#") and "=" in linha:
+                k, v = linha.split("=", 1)
+                out[k.strip().removeprefix("export ").strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return out
+
+
 def _valor(v):
     if isinstance(v, str) and v.startswith("env:"):
-        return os.environ.get(v[4:], "")
+        nome = v[4:]
+        return os.environ.get(nome) or _segredos().get(nome, "")
     return v
+
+
+def telegram_chats(token_ref="env:AT_TELEGRAM_TOKEN"):
+    """Conversas que mandaram mensagem ao bot (getUpdates) → [(chat_id, tipo, nome)]."""
+    token = _valor(token_ref)
+    if not token:
+        raise ValueError(f"token não encontrado ({token_ref}); grave em segredos.env")
+    with urllib.request.urlopen(f"https://api.telegram.org/bot{token}/getUpdates", timeout=20) as r:
+        dados = json.load(r)
+    vistos = {}
+    for u in dados.get("result", []):
+        m = u.get("message") or u.get("channel_post") or u.get("my_chat_member") or {}
+        c = m.get("chat") or {}
+        if "id" in c:
+            nome = c.get("title") or " ".join(x for x in (c.get("first_name"), c.get("last_name")) if x)
+            vistos[c["id"]] = (c["id"], c.get("type", ""), nome or c.get("username", ""))
+    return list(vistos.values())
 
 
 def _post(url, corpo, tipo="application/json", extra=None):
@@ -37,14 +73,14 @@ def enviar(avisos, titulo, texto):
         "webhook": lambda u: _post(u, json.dumps({"titulo": titulo, "texto": texto}).encode()),
     }
     for nome, fn in canais.items():
-        url = _valor(notify.get(nome))
+        url = _valor(avisos.get(nome))
         if url:
             try:
                 fn(url)
                 out.append((nome, True, ""))
             except Exception as e:  # noqa: BLE001
                 out.append((nome, False, str(e)))
-    tg = notify.get("telegram")
+    tg = avisos.get("telegram")
     if isinstance(tg, dict) and _valor(tg.get("token")) and tg.get("chat_id"):
         try:
             _post(f"https://api.telegram.org/bot{_valor(tg['token'])}/sendMessage",

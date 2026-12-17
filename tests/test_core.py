@@ -361,6 +361,58 @@ endereco = "198.51.100.10"
         self.assertNotIn("-J", j)
 
 
+class TestAvisos(unittest.TestCase):
+    def test_telegram_com_segredos_env(self):
+        from atualizem import notify, editar
+        d = Path(tempfile.mkdtemp())
+        (d / "segredos.env").write_text("# comentário\nexport AT_TELEGRAM_TOKEN='123:abc'\n")
+        c = d / "config.toml"
+        c.write_text("[avisos]\n\n[[host]]\nnome = \"a\"\nendereco = \"198.51.100.1\"\n")
+        editar.definir(c, "avisos.telegram", "token", "env:AT_TELEGRAM_TOKEN")
+        cfg = editar.definir(c, "avisos.telegram", "chat_id", -1001234)
+        enviados = []
+        velho_env, velho_post = os.environ.get("AT_CONFIG_DIR"), notify._post
+        os.environ["AT_CONFIG_DIR"] = str(d)
+        os.environ.pop("AT_TELEGRAM_TOKEN", None)
+        notify._post = lambda url, corpo, *a, **k: enviados.append((url, corpo))
+        try:
+            r = notify.enviar(cfg.avisos, "título", "texto")
+        finally:
+            notify._post = velho_post
+            if velho_env is None:
+                os.environ.pop("AT_CONFIG_DIR")
+            else:
+                os.environ["AT_CONFIG_DIR"] = velho_env
+        self.assertEqual(r, [("telegram", True, "")])
+        self.assertIn("/bot123:abc/sendMessage", enviados[0][0])
+        self.assertIn(b"-1001234", enviados[0][1])
+
+
+class TestAvisoTexto(unittest.TestCase):
+    def test_agrupa_por_cve_com_pacote_e_correcao(self):
+        from atualizem import db, report
+        os.environ["AT_STATE_DIR"] = tempfile.mkdtemp()
+        con = db.conectar()
+        ins = ("INSERT INTO vulns (host,id,cve,fonte,pacotes,prioridade,score,cvss,kev,epss,corrigida,resumo) "
+               "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+        for h in ("web1", "web2"):
+            con.execute(ins, (h, "X", "CVE-2024-6387", "osv", "openssh-server openssh-client", "urgente", 99,
+                              8.1, 1, 0.99, 1, "race condition no sshd"))
+            con.execute("INSERT INTO pacotes (host,nome,atual,novo,seg) VALUES (?,?,?,?,1)",
+                        (h, "openssh-server", "1:9.6p1-3", "1:9.6p1-3.4"))
+        con.execute(ins, ("db1", "Y", "CVE-2099-0001", "pkg-audit", "sudo", "critica", 50, 9.1, 0, 0.01, 0, ""))
+        titulo, texto = report.aviso(con, [{"host": h, "cve": c} for h, c in
+                                           (("web1", "CVE-2024-6387"), ("web2", "CVE-2024-6387"),
+                                            ("db1", "CVE-2099-0001"))])
+        self.assertIn("2 CVE(s) grave(s) nova(s) em 3 servidor(es)", titulo)
+        self.assertLess(texto.index("CVE-2024-6387"), texto.index("CVE-2099-0001"))   # KEV primeiro
+        self.assertIn("KEV", texto)
+        self.assertIn("pacote: openssh-server (+1) 1:9.6p1-3 → 1:9.6p1-3.4", texto)
+        self.assertIn("servidores (2): web1, web2", texto)
+        self.assertIn("SEM CORREÇÃO", texto)
+        self.assertEqual(texto.count("CVE-2024-6387"), 1)                               # agrupado
+
+
 class TestKernel(unittest.TestCase):
     def test_metapacotes(self):
         from atualizem.plan import KERNEL_FONTE, KERNEL_META
