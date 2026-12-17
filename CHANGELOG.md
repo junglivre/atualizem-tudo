@@ -2,6 +2,9 @@
 
 ## 0.3.1 — 2026-12-17
 
+- `atualizem configurar` com config existente não sobrescreve mais: revisa e lista as opções do
+  exemplo que a config ainda não define (`--json` para a skill). `--forcar` guarda cópia antes.
+- SKILL.md: "configura de novo" e "atualiza a skill" sem perder a config.
 - **Correção: nenhum aviso era enviado.** `notify.enviar` usava um nome inexistente e quebrava em
   todo canal (vigiar e avisar-teste).
 - Aviso novo: agrupado por CVE, KEV primeiro, com prioridade, CVSS, EPSS, resumo, pacote com versão

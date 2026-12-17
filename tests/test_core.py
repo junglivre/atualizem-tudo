@@ -413,6 +413,22 @@ class TestAvisoTexto(unittest.TestCase):
         self.assertEqual(texto.count("CVE-2024-6387"), 1)                               # agrupado
 
 
+class TestRevisarConfig(unittest.TestCase):
+    def test_lista_so_o_que_falta(self):
+        from atualizem import cli
+        c = Path(tempfile.mkdtemp()) / "config.toml"
+        c.write_text('[politica]\nmodo = "tudo"\n\n[avisos]\ntelegram = { token = "env:X", chat_id = 1 }\n\n'
+                     '[[host]]\nnome = "a"\nendereco = "198.51.100.1"\n')
+        resumo, faltando = cli.revisar_config(c)
+        chaves = {(s, k) for s, k, _, _ in faltando}
+        self.assertEqual(resumo["hosts"], 1)
+        self.assertIn(("ssh", "chave"), chaves)
+        self.assertIn(("politica", "reboot"), chaves)
+        self.assertNotIn(("politica", "modo"), chaves)
+        self.assertFalse(any(s == "avisos" for s, _ in chaves))     # já tem canal
+        self.assertFalse(any(k == "nome" for _, k in chaves))        # [[host]] não entra
+
+
 class TestKernel(unittest.TestCase):
     def test_metapacotes(self):
         from atualizem.plan import KERNEL_FONTE, KERNEL_META

@@ -75,6 +75,20 @@ tudo** — leia `references/configuration.md` e conduza a conversa:
 
 Servidor novo depois do setup: `"$AT" adicionar …`; se há chave dedicada, `"$AT" chave instalar <nome>`.
 
+**Já tem config e pediu para configurar/revisar ("configura de novo", "tem coisa nova?")**: a config
+dele **fica**. Nunca use `configurar --forcar` sem o usuário pedir para começar do zero com essas
+palavras (e mesmo assim ele guarda cópia).
+1. `"$AT" configurar --json` não muda nada: diz quantos hosts/grupos existem e lista as opções do
+   exemplo que a config não define (`faltando`, com explicação).
+2. Apresente só as que fazem diferença, em linguagem simples, e pergunte. A chave dedicada entra
+   aqui se `[ssh] chave` não existir (o usuário pediu para configurar, então vale oferecer uma vez).
+3. Aplique o que ele escolher com `"$AT" definir` / `adicionar` / `remover` (preservam comentários e,
+   no modo remoto, reenviam a config). `"$AT" testar` no fim.
+
+**Atualizar a skill**: `git -C <pasta-da-skill> pull`; se `remoto`, `"$AT" instalar-controle` para
+levar o motor novo; depois `"$AT" configurar` (revisão) para ver se há opções novas. Comportamento do
+agente (este arquivo, como o grito "atualizem tudo!") vem junto no pull e não precisa de config.
+
 ## 1. Qual modo usar
 
 **O que a mensagem pedir vence a config.** Sem nada explícito, vale `modo` da config (por host/grupo).

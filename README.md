@@ -106,7 +106,10 @@ Outros agentes (OpenCode, Gemini CLI, Cursor…): mande o agente ler o `SKILL.md
 Veja [references/agents.md](references/agents.md).
 </details>
 
-Para atualizar a skill: `git -C ~/.claude/skills/atualizem-tudo pull`.
+Para atualizar a skill: `git -C ~/.claude/skills/atualizem-tudo pull` (e `atualizem instalar-controle`
+se o motor roda num servidor de controle). A sua config fica: `atualizem configurar` com config
+existente só **revisa** e mostra as opções novas que ainda não estão nela. Ou peça ao agente:
+"atualiza a skill e me mostra o que tem de novo para configurar".
 
 ## Usar
 

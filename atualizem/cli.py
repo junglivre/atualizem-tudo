@@ -26,15 +26,63 @@ def out(dados, a, texto=None):
 
 
 # ---------------- configuração ----------------
+def opcoes_exemplo():
+    """Opções documentadas no config.example.toml → [(secao, chave, valor, explicacao)].
+    Lê também as linhas comentadas (`# chave = …`, `# [secao]`); ignora [[host]]/[[grupo]]."""
+    import re as _re
+    out, secao = [], None
+    for linha in (RAIZ / "config.example.toml").read_text().splitlines():
+        m = _re.match(r"^#?\s*\[(\[)?([a-z_.]+)\]\]?\s*$", linha)
+        if m:
+            secao = None if m.group(1) or m.group(2).startswith("especialidades") else m.group(2)
+            continue
+        m = _re.match(r"^#?\s*([a-z_]+)\s*=\s*(.+?)(?:\s+#\s*(.*))?$", linha)
+        if m and secao:
+            out.append((secao, m.group(1), m.group(2).strip(), (m.group(3) or "").strip()))
+    return out
+
+
+def revisar_config(caminho):
+    import tomllib
+    d = tomllib.loads(Path(caminho).read_text())
+    faltando = [o for o in opcoes_exemplo() if o[1] not in d.get(o[0], {})
+                and not (o[0] == "avisos" and d.get("avisos"))]   # já tem canal: não oferece os outros
+    resumo = {"hosts": len(d.get("host", [])), "grupos": len(d.get("grupo", [])),
+              "ssh_config": bool(d.get("ssh_config", {}).get("usar"))}
+    return resumo, faltando
+
+
 def cmd_configurar(a):
     dst = arquivo_config()
     if dst.exists() and not a.forcar:
-        print(f"config já existe: {dst}\n(use --forcar para recriar a partir do exemplo)")
+        resumo, faltando = revisar_config(dst)
+        if a.json:
+            return out({"config": str(dst), **resumo,
+                        "faltando": [dict(zip(("secao", "chave", "exemplo", "explicacao"), o)) for o in faltando]}, a)
+        print(f"Sua config já existe e foi mantida: {dst}\n"
+              f"({resumo['hosts']} host(s) declarados, {resumo['grupos']} grupo(s)"
+              f"{', ~/.ssh/config ligado' if resumo['ssh_config'] else ''}). Nada foi alterado.\n")
+        if faltando:
+            print("Opções que existem e a sua config não define (hoje vale o padrão):")
+            sec = None
+            for s, k, v, exp in faltando:
+                if s != sec:
+                    print(f"\n  [{s}]")
+                    sec = s
+                print(f"    {k} = {v}" + (f"   # {exp}" if exp else ""))
+            print("\nPara definir: atualizem definir <secao>.<chave> <valor>   (mantém seus comentários)")
+        else:
+            print("A sua config já define todas as opções do exemplo.")
+        print("Servidores: atualizem adicionar / remover.  Chave dedicada: atualizem chave criar.")
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists():
+        bak = dst.with_name(f"config.toml.bak-{time.strftime('%Y%m%d-%H%M%S')}")
+        shutil.copy2(dst, bak)
+        print(f"cópia da config antiga: {bak}")
     shutil.copy(RAIZ / "config.example.toml", dst)
     dst.chmod(0o600)
-    print(f"config criada em {dst}\nPróximos passos: atualizem descobrir → editar a config → atualizem testar")
+    print(f"config criada em {dst}\nPróximos passos: atualizem descobrir → atualizem adicionar → atualizem testar")
 
 
 # ---------------- editar a config sem abrir o arquivo ----------------
@@ -581,8 +629,8 @@ def main(argv=None):
         x.set_defaults(fn=fn)
         return x
 
-    x = p("configurar", cmd_configurar, "cria a config a partir do exemplo", False, False, False)
-    x.add_argument("--forcar", action="store_true")
+    x = p("configurar", cmd_configurar, "cria a config; se já existe, só revisa (mostra opções novas)", False, False)
+    x.add_argument("--forcar", action="store_true", help="recria do exemplo (guarda cópia da antiga)")
     x = p("adicionar", cmd_adicionar, "adiciona um servidor à config (e já testa)", False, False, False)
     x.add_argument("nome")
     x.add_argument("destino", nargs="?", help="usuario@host:porta (padrão: o próprio nome, ex. alias do ssh_config)")

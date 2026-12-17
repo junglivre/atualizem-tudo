@@ -11,6 +11,10 @@ Arquivo: `~/.config/atualizem-tudo/config.toml`. Para criar: `atualizem configur
 
 Depois de qualquer mudança: `atualizem hosts` (o que entrou e com qual política) e `atualizem testar`.
 
+Já tem config? `atualizem configurar` não sobrescreve: mostra o que a config tem e as opções do
+exemplo que ela ainda não define (útil depois de atualizar a skill). `--forcar` recria do zero e
+guarda a antiga como `config.toml.bak-<data>`.
+
 ## Sem abrir o arquivo
 
 A CLI edita a config preservando os comentários, valida antes de gravar (se a config resultante
